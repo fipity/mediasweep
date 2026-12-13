@@ -1,0 +1,118 @@
+"""SQLite cache of file hashes, keyed on (drive UUID, relative path, size, mtime).
+
+A cached hash is only reused when size and mtime still match, so a changed file
+is always re-hashed. Lives in ~/.cache/mediasweep/cache.db, never on a scanned drive.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import time
+from pathlib import Path
+
+from . import paths
+from .drives import Drive
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS files (
+    drive_uuid TEXT NOT NULL,
+    relpath    TEXT NOT NULL,
+    size       INTEGER NOT NULL,
+    mtime_ns   INTEGER NOT NULL,
+    quick_hash TEXT,
+    full_hash  TEXT,
+    PRIMARY KEY (drive_uuid, relpath)
+);
+CREATE TABLE IF NOT EXISTS drives (
+    uuid            TEXT PRIMARY KEY,
+    label           TEXT,
+    fstype          TEXT,
+    last_mountpoint TEXT,
+    last_seen       REAL,
+    stale           INTEGER NOT NULL DEFAULT 0
+);
+"""
+
+
+def default_path() -> Path:
+    return paths.ensure(paths.cache_dir()) / "cache.db"
+
+
+class HashCache:
+    """One instance per thread (sqlite3 connections are not shared across threads)."""
+
+    def __init__(self, path: Path | str | None = None):
+        self.path = Path(path) if path else default_path()
+        self.conn = sqlite3.connect(self.path, timeout=30)
+        self.conn.execute("PRAGMA journal_mode=WAL")
+        self.conn.execute("PRAGMA synchronous=NORMAL")
+        self.conn.executescript(SCHEMA)
+        self._pending = 0
+
+    def close(self) -> None:
+        self.flush()
+        self.conn.close()
+
+    def flush(self) -> None:
+        self.conn.commit()
+        self._pending = 0
+
+    def _maybe_commit(self) -> None:
+        self._pending += 1
+        if self._pending >= 500:
+            self.flush()
+
+    def lookup(self, drive_uuid: str, relpath: str, size: int, mtime_ns: int) -> tuple[str | None, str | None]:
+        row = self.conn.execute(
+            "SELECT size, mtime_ns, quick_hash, full_hash FROM files WHERE drive_uuid=? AND relpath=?",
+            (drive_uuid, relpath),
+        ).fetchone()
+        if row and row[0] == size and row[1] == mtime_ns:
+            return row[2], row[3]
+        return None, None
+
+    def store(self, drive_uuid: str, relpath: str, size: int, mtime_ns: int,
+              quick_hash: str | None = None, full_hash: str | None = None) -> None:
+        """Insert or update. A new size/mtime wipes hashes that were not given."""
+        self.conn.execute(
+            """
+            INSERT INTO files (drive_uuid, relpath, size, mtime_ns, quick_hash, full_hash)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT (drive_uuid, relpath) DO UPDATE SET
+              quick_hash = CASE WHEN files.size = excluded.size AND files.mtime_ns = excluded.mtime_ns
+                                THEN COALESCE(excluded.quick_hash, files.quick_hash) ELSE excluded.quick_hash END,
+              full_hash  = CASE WHEN files.size = excluded.size AND files.mtime_ns = excluded.mtime_ns
+                                THEN COALESCE(excluded.full_hash, files.full_hash) ELSE excluded.full_hash END,
+              size = excluded.size,
+              mtime_ns = excluded.mtime_ns
+            """,
+            (drive_uuid, relpath, size, mtime_ns, quick_hash, full_hash),
+        )
+        self._maybe_commit()
+
+    # Drives -----------------------------------------------------------------
+
+    def remember_drive(self, drive: Drive) -> None:
+        self.conn.execute(
+            """
+            INSERT INTO drives (uuid, label, fstype, last_mountpoint, last_seen, stale)
+            VALUES (?, ?, ?, ?, ?, 0)
+            ON CONFLICT (uuid) DO UPDATE SET label=excluded.label, fstype=excluded.fstype,
+              last_mountpoint=excluded.last_mountpoint, last_seen=excluded.last_seen, stale=0
+            """,
+            (drive.uuid, drive.label, drive.fstype, drive.mountpoint, time.time()),
+        )
+        self.flush()
+
+    def mark_stale(self, uuid: str) -> None:
+        self.conn.execute("UPDATE drives SET stale=1 WHERE uuid=?", (uuid,))
+        self.flush()
+
+    def is_stale(self, uuid: str) -> bool:
+        row = self.conn.execute("SELECT stale FROM drives WHERE uuid=?", (uuid,)).fetchone()
+        return bool(row and row[0])
+
+    def known_drives(self) -> list[dict]:
+        cur = self.conn.execute("SELECT uuid, label, fstype, last_mountpoint, last_seen, stale FROM drives")
+        cols = [c[0] for c in cur.description]
+        return [dict(zip(cols, r)) for r in cur.fetchall()]

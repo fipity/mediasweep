@@ -1,0 +1,83 @@
+"""Smoke tests for the window (run offscreen)."""
+
+import os
+
+import pytest
+from conftest import make_drive, present, write
+from PySide6.QtCore import Qt
+
+from mediasweep.core.dupes.exact import find_exact_duplicates
+from mediasweep.core.scanner import ScanControl, scan
+from mediasweep.ui.dupes_view import ROLE_FILE, ExactDupesView
+from mediasweep.ui.main_window import MainWindow
+from mediasweep.ui.workers import DuplicateScanJob
+
+pytestmark = pytest.mark.ui
+DATA = os.urandom(5000)
+
+
+def dup_result(tmp_path):
+    a = make_drive(tmp_path / "laptop", "LAPTOP", label="Laptop")
+    b = make_drive(tmp_path / "usb", "USB-1", label="STICK", removable=True)
+    write(tmp_path / "laptop" / "a.bin", DATA, mtime=1_000_000)
+    write(tmp_path / "laptop" / "sub" / "a.bin", DATA, mtime=2_000_000)
+    write(tmp_path / "usb" / "a.bin", DATA, mtime=3_000_000)
+    res = scan([str(tmp_path / "laptop"), str(tmp_path / "usb")], [a, b], drive_present=present)
+    return [a, b], find_exact_duplicates(res.entries, [a, b], drive_present=present)
+
+
+def file_items(view):
+    g = view.tree.topLevelItem(0)
+    return [g.child(i) for i in range(g.childCount())]
+
+
+def test_main_window_builds(qtbot):
+    w = MainWindow()
+    qtbot.addWidget(w)
+    assert w.tools.count() == 4
+    assert not w.exact.trash_btn.isEnabled()  # trashing is Phase 2
+
+
+def test_view_blocks_ticking_every_copy(qtbot, tmp_path):
+    drives, result = dup_result(tmp_path)
+    v = ExactDupesView()
+    qtbot.addWidget(v)
+    v.set_drives(drives)
+    v.set_result(result)
+    items = file_items(v)
+    assert len(items) == 3
+    for it in items:
+        it.setCheckState(0, Qt.Checked)
+    assert len(v.selected) == 2  # the third tick was refused
+    assert sum(it.checkState(0) == Qt.Checked for it in file_items(v)) == 2
+    assert "must stay" in v.notice.text()
+
+
+def test_view_rule_and_unplug(qtbot, tmp_path):
+    drives, result = dup_result(tmp_path)
+    v = ExactDupesView()
+    qtbot.addWidget(v)
+    v.set_drives(drives)
+    v.set_result(result)
+    v.rule.setCurrentIndex(v.rule.findData("newest"))
+    v.apply_rule()
+    kept = [it.data(0, ROLE_FILE) for it in file_items(v) if it.checkState(0) == Qt.Unchecked]
+    assert [k.entry.drive_uuid for k in kept] == ["USB-1"]
+    # The USB is pulled: its copy becomes stale and unselectable.
+    v.mark_stale({"USB-1"})
+    usb_item = next(it for it in file_items(v) if it.data(0, ROLE_FILE).entry.drive_uuid == "USB-1")
+    assert not (usb_item.flags() & Qt.ItemIsUserCheckable)
+    # Re-running the rule now keeps a laptop copy instead.
+    v.apply_rule()
+    assert len(v.selected) == 1
+
+
+def test_background_job_reports_results(qtbot, tmp_path):
+    drives, _ = dup_result(tmp_path)
+    job = DuplicateScanJob([d.mountpoint for d in drives], drives, [], 1, ScanControl())
+    job.setAutoDelete(False)
+    with qtbot.waitSignal(job.signals.finished, timeout=10000) as sig:
+        job.run()
+    scan_res, dup_res = sig.args
+    assert len(scan_res.entries) == 3
+    assert len(dup_res.groups) == 1 and len(dup_res.groups[0].files) == 3

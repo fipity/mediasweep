@@ -1,0 +1,95 @@
+"""User settings, stored as TOML in ~/.config/mediasweep/config.toml (mode 0600).
+
+The TMDB key lives here (or in the TMDB_API_KEY environment variable / a dev
+.env file), never in the repository.
+"""
+
+from __future__ import annotations
+
+import os
+import tomllib
+from dataclasses import asdict, dataclass, field, fields
+from pathlib import Path
+
+import tomli_w
+
+from . import paths
+
+DEFAULT_EXCLUDES = [
+    # Folder names skipped anywhere
+    "**/.git",
+    "**/node_modules",
+    "**/.cache",
+    "**/.venv",
+    "**/__pycache__",
+    # System folders, so ticking the internal disk means "my files", not the OS
+    "/usr", "/var", "/etc", "/opt", "/snap", "/boot", "/srv", "/root", "/tmp",
+    "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/cdrom", "/swap.img",
+]
+
+# scan_roots entries are either an absolute folder path or "drive:<UUID>",
+# so a ticked USB stick stays ticked even if it mounts at a different path.
+DRIVE_PREFIX = "drive:"
+
+
+@dataclass
+class Config:
+    # Scanning
+    scan_roots: list[str] = field(default_factory=list)  # absolute paths the user ticked
+    excluded: list[str] = field(default_factory=lambda: list(DEFAULT_EXCLUDES))
+    min_file_size: int = 1  # bytes; empty files are never treated as duplicates
+    # Duplicates
+    default_keep_rule: str = "oldest"
+    preferred_drive_uuid: str = ""
+    # Later phases (kept here so the file format is stable)
+    tmdb_api_key: str = ""
+    metadata_language: str = "en-AU"
+    similarity_threshold: int = 8
+    event_gap_hours: float = 6.0
+    event_distance_km: float = 5.0
+
+    @classmethod
+    def path(cls) -> Path:
+        return paths.config_dir() / "config.toml"
+
+    @classmethod
+    def load(cls) -> "Config":
+        cfg = cls()
+        p = cls.path()
+        if p.exists():
+            with p.open("rb") as fh:
+                raw = tomllib.load(fh)
+            known = {f.name for f in fields(cls)}
+            for k, v in raw.items():
+                if k in known:
+                    setattr(cfg, k, v)
+        env_key = os.environ.get("TMDB_API_KEY") or _dotenv().get("TMDB_API_KEY")
+        if env_key and not cfg.tmdb_api_key:
+            cfg.tmdb_api_key = env_key
+        return cfg
+
+    def save(self) -> None:
+        p = self.path()
+        paths.ensure(p.parent)
+        data = asdict(self)
+        tmp = p.with_suffix(".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as fh:
+            tomli_w.dump(data, fh)
+        os.replace(tmp, p)
+        os.chmod(p, 0o600)
+
+
+def _dotenv() -> dict[str, str]:
+    """Read a development .env in the current directory, if any."""
+    out: dict[str, str] = {}
+    p = Path.cwd() / ".env"
+    if not p.is_file():
+        return out
+    for line in p.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        out[k.strip()] = v.strip().strip('"').strip("'")
+    return out

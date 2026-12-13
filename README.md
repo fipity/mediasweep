@@ -1,0 +1,81 @@
+# mediasweep
+
+A Linux desktop app (Ubuntu, PySide6) that tidies your media across your laptop
+and USB/external drives, safely:
+
+1. **Duplicate finder**: exact duplicates across drives, similar photos, and the
+   same movie in different qualities. Selected copies go to the Trash, never
+   deleted permanently.
+2. **Movie & TV renamer**: looks titles up on TMDB and files them in the
+   Plex/Jellyfin naming scheme.
+3. **Photo & video sorter**: sorts your own photos and videos into
+   `Year/YYYY-MM-DD Place/` event folders, splitting events by **time and GPS
+   location**, with place names worked out offline.
+
+Every change is shown in a preview first, and every batch can be undone.
+Scans only ever read files.
+
+![Exact duplicates](docs/screenshots/exact-duplicates.png)
+
+## Status
+
+| Phase | What | State |
+|---|---|---|
+| 1 | Drive detection, scanning, exact duplicates | ✅ done |
+| 2 | Safe trashing (per-drive Trash, last-copy guard, log) | next |
+| 3 | Shared preview / apply / undo engine | planned |
+| 4 | Movie & TV detection + TMDB + renaming | planned |
+| 5 | Subtitles, folders, junk clean-up | planned |
+| 6 | Photo & video sorter (dates, GPS + time events, offline places, map) | planned |
+| 7 | Similar photos, same movie in different quality | planned |
+| 8 | .deb packaging, screenshots, demo | planned |
+
+## Features so far
+
+- Lists mounted drives (internal, USB, external) with label, size, free space
+  and filesystem (ext4, NTFS, exFAT, FAT32). Drives are tracked by UUID, so a
+  stick that mounts at a different path is still recognised.
+- Tick drives or folders to scan; skip folders by path or by name.
+- Background scan with live progress, **Pause** and **Cancel**. The window never
+  freezes.
+- Exact duplicates via size → quick hash (xxh3) → full hash (BLAKE3), including
+  copies on different drives, each labelled with its drive.
+- Hard links and symlinks are never treated as duplicates; symlinks are never
+  followed.
+- Hash cache in SQLite (`~/.cache/mediasweep/cache.db`) makes rescans fast.
+- Pulling a drive out mid-scan doesn't crash anything: its results are greyed
+  out as out of date and can't be selected.
+- Wasted space per group and in total; "keep one" rules (newest, oldest,
+  shortest path, copy on a chosen drive) with manual overrides. You can never
+  tick every copy in a group.
+- Image thumbnails, file details, **Open file** and **Open folder**.
+
+## Install (development)
+
+```bash
+git clone https://github.com/fipity/mediasweep.git
+cd mediasweep
+python3 -m venv .venv
+.venv/bin/pip install -e '.[dev]'
+.venv/bin/mediasweep
+```
+
+See [docs/SETUP.md](docs/SETUP.md) for system packages and configuration. A
+`.deb` with an app-menu entry comes in Phase 8.
+
+## Configuration
+
+Settings live in `~/.config/mediasweep/config.toml` (readable only by you).
+The TMDB API key (needed from Phase 4) goes there via the Settings screen, or in
+a `.env` file for development (see `.env.example`). Never commit a real key.
+
+## Privacy
+
+- Everything runs locally. The only planned network calls are to TMDB (movie
+  and TV lookups) and, only if you turn them on, OpenStreetMap map tiles.
+- Photo GPS coordinates are never sent anywhere. Place names are worked out
+  offline.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

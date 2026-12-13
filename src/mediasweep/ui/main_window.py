@@ -1,0 +1,189 @@
+"""Main window: drives on the left, tools in tabs, scan controls at the bottom."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt, QThreadPool
+from PySide6.QtWidgets import (
+    QHBoxLayout, QLabel, QMainWindow, QMessageBox, QProgressBar, QPushButton, QSplitter,
+    QTabWidget, QVBoxLayout, QWidget,
+)
+
+from .. import __version__
+from ..core.config import Config
+from ..core.drives import Drive
+from ..core.scanner import ScanControl
+from .drives_panel import DrivesPanel
+from .dupes_view import ExactDupesView
+from .fmt import human_size
+from .workers import DuplicateScanJob
+
+
+def placeholder(text: str) -> QWidget:
+    w = QWidget()
+    lay = QVBoxLayout(w)
+    lbl = QLabel(text)
+    lbl.setAlignment(Qt.AlignCenter)
+    lbl.setStyleSheet("color: #777")
+    lay.addWidget(lbl)
+    return w
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, config: Config | None = None):
+        super().__init__()
+        self.config = config or Config.load()
+        self.setWindowTitle("mediasweep")
+        self.resize(1280, 800)
+        self.pool = QThreadPool.globalInstance()
+        self.control: ScanControl | None = None
+        self.job: DuplicateScanJob | None = None
+        self.scanned_drives: set[str] = set()
+
+        self.drives_panel = DrivesPanel(self.config)
+        self.exact = ExactDupesView()
+        self.exact.set_drives(self.drives_panel.drives)
+        self.drives_panel.drives_changed.connect(self._on_drives_changed)
+
+        dup_tabs = QTabWidget()
+        dup_tabs.addTab(self.exact, "Exact duplicates")
+        dup_tabs.addTab(placeholder("Similar photos arrive in Phase 7."), "Similar photos")
+        dup_tabs.addTab(placeholder("Same movie, different quality arrives in Phase 7."), "Same movie, different quality")
+
+        self.tools = QTabWidget()
+        self.tools.addTab(dup_tabs, "Duplicates")
+        self.tools.addTab(placeholder("The movie & TV renamer arrives in Phase 4."), "Movies && TV")
+        self.tools.addTab(placeholder("The photo & video sorter arrives in Phase 6."), "Photos && Videos")
+        self.tools.addTab(placeholder("Trash, rename and move history arrives in Phases 2–3."), "History")
+
+        split = QSplitter()
+        split.addWidget(self.drives_panel)
+        split.addWidget(self.tools)
+        split.setStretchFactor(1, 1)
+        split.setSizes([360, 920])
+
+        # Scan bar
+        self.scan_btn = QPushButton("Scan for duplicates")
+        self.scan_btn.clicked.connect(self.start_scan)
+        self.pause_btn = QPushButton("Pause")
+        self.pause_btn.clicked.connect(self.toggle_pause)
+        self.cancel_btn = QPushButton("Cancel")
+        self.cancel_btn.clicked.connect(self.cancel_scan)
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 1)
+        self.bar.setTextVisible(False)
+        self.bar.setMaximumWidth(160)
+        self.status = QLabel("Ready. Tick drives or folders on the left, then scan.")
+        self.status.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.status.setMinimumWidth(100)
+        bar = QHBoxLayout()
+        bar.addWidget(self.scan_btn)
+        bar.addWidget(self.pause_btn)
+        bar.addWidget(self.cancel_btn)
+        bar.addWidget(self.bar)
+        bar.addWidget(self.status, 1)
+        self._set_scanning(False)
+
+        central = QWidget()
+        lay = QVBoxLayout(central)
+        lay.addWidget(split, 1)
+        lay.addLayout(bar)
+        self.setCentralWidget(central)
+
+        about = self.menuBar().addMenu("&Help").addAction("About mediasweep")
+        about.triggered.connect(self._about)
+
+    # Scanning -----------------------------------------------------------------
+
+    def _set_scanning(self, on: bool) -> None:
+        self.scan_btn.setEnabled(not on)
+        self.pause_btn.setEnabled(on)
+        self.cancel_btn.setEnabled(on)
+        self.pause_btn.setText("Pause")
+        self.bar.setRange(0, 0 if on else 1)
+        self.bar.setVisible(on)
+
+    def start_scan(self) -> None:
+        roots = self.drives_panel.selected_roots()
+        if not roots:
+            self.status.setText("Tick at least one drive or folder to scan.")
+            return
+        drives = self.drives_panel.drives
+        self.scanned_drives = {d.uuid for d in drives if any(
+            r == d.mountpoint or r.startswith(d.mountpoint.rstrip("/") + "/") for r in roots)}
+        self.control = ScanControl()
+        self.job = DuplicateScanJob(roots, drives, self.config.excluded, self.config.min_file_size, self.control)
+        self.job.signals.progress.connect(self._on_progress)
+        self.job.signals.finished.connect(self._on_finished)
+        self.job.signals.cancelled.connect(self._on_cancelled)
+        self.job.signals.failed.connect(self._on_failed)
+        self._set_scanning(True)
+        self.status.setText("Starting…")
+        self.pool.start(self.job)
+
+    def toggle_pause(self) -> None:
+        if not self.control:
+            return
+        if self.control.paused:
+            self.control.resume()
+            self.pause_btn.setText("Pause")
+            self.bar.setRange(0, 0)
+        else:
+            self.control.pause()
+            self.pause_btn.setText("Resume")
+            self.bar.setRange(0, 1)
+            self.status.setText(self.status.text() + "  — paused")
+
+    def cancel_scan(self) -> None:
+        if self.control:
+            self.control.cancel()
+            self.status.setText("Cancelling…")
+
+    def _on_progress(self, phase: str, files: int, nbytes: int, current: str) -> None:
+        if self.control and self.control.paused:
+            return
+        noun = "files found" if phase == "Scanning" else "files compared"
+        self.status.setText(f"{phase}: {files:,} {noun} · {human_size(nbytes)} · {current}")
+
+    def _on_finished(self, scan_res, dup_res) -> None:
+        self._set_scanning(False)
+        self.exact.set_drives(self.drives_panel.drives)
+        self.exact.set_result(dup_res)
+        msg = (f"Done: {len(scan_res.entries):,} files, {len(dup_res.groups):,} duplicate groups, "
+               f"{human_size(dup_res.total_wasted)} wasted.")
+        if scan_res.skipped_symlinks:
+            msg += f" {scan_res.skipped_symlinks:,} symlinks skipped."
+        if dup_res.errors:
+            msg += f" {len(dup_res.errors):,} files couldn't be read."
+        if dup_res.stale_drives:
+            names = ", ".join(self.exact.drive_names.get(u, u) for u in dup_res.stale_drives)
+            msg += f" Unplugged during scan: {names} (results marked out of date)."
+        self.status.setText(msg)
+        self.status.setToolTip("\n".join(f"{p}: {e}" for p, e in dup_res.errors[:50]))
+
+    def _on_cancelled(self) -> None:
+        self._set_scanning(False)
+        self.status.setText("Scan cancelled. Nothing was changed.")
+
+    def _on_failed(self, tb: str) -> None:
+        self._set_scanning(False)
+        self.status.setText("The scan hit an unexpected error. Nothing was changed.")
+        QMessageBox.warning(self, "Scan error", tb[-3000:])
+
+    def _on_drives_changed(self, drives: list[Drive]) -> None:
+        self.exact.set_drives(drives)
+        mounted = {d.uuid for d in drives}
+        gone = {u for u in self.scanned_drives if u not in mounted}
+        if gone:
+            self.exact.mark_stale(gone)
+
+    def _about(self) -> None:
+        QMessageBox.about(
+            self, "About mediasweep",
+            f"<b>mediasweep {__version__}</b><br>Find duplicates, rename movies & TV and sort photos, "
+            "with a preview before every change and undo for every batch.<br><br>MIT licence.")
+
+    def closeEvent(self, event) -> None:
+        if self.control:
+            self.control.cancel()
+        self.pool.waitForDone(3000)
+        super().closeEvent(event)

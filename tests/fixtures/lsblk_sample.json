@@ -1,0 +1,22 @@
+{
+   "blockdevices": [
+      {"name":"nvme0n1", "path":"/dev/nvme0n1", "type":"disk", "uuid":null, "label":null, "fstype":null, "fssize":null, "fsavail":null, "rm":false, "hotplug":false, "tran":"nvme", "mountpoints":[null],
+         "children": [
+            {"name":"nvme0n1p1", "path":"/dev/nvme0n1p1", "type":"part", "uuid":"1A2B-3C4D", "label":null, "fstype":"vfat", "fssize":1071624192, "fsavail":1000000000, "rm":false, "hotplug":false, "tran":null, "mountpoints":["/boot/efi"]},
+            {"name":"nvme0n1p2", "path":"/dev/nvme0n1p2", "type":"part", "uuid":"00000000-1111-2222-3333-444444444444", "label":null, "fstype":"ext4", "fssize":250000000000, "fsavail":100000000000, "rm":false, "hotplug":false, "tran":null, "mountpoints":["/", "/var/snap/bind"]}
+         ]
+      },
+      {"name":"sda", "path":"/dev/sda", "type":"disk", "uuid":null, "label":null, "fstype":null, "fssize":null, "fsavail":null, "rm":true, "hotplug":true, "tran":"usb", "mountpoints":[null],
+         "children": [
+            {"name":"sda1", "path":"/dev/sda1", "type":"part", "uuid":"ABCD-1234", "label":"TESTSTICK", "fstype":"exfat", "fssize":64000000000, "fsavail":32000000000, "rm":false, "hotplug":false, "tran":null, "mountpoints":["/media/tester/TESTSTICK"]}
+         ]
+      },
+      {"name":"sdb", "path":"/dev/sdb", "type":"disk", "uuid":null, "label":null, "fstype":null, "fssize":null, "fsavail":null, "rm":false, "hotplug":false, "tran":"usb", "mountpoints":[null],
+         "children": [
+            {"name":"sdb1", "path":"/dev/sdb1", "type":"part", "uuid":"0123456789ABCDEF", "label":"Backup Disk", "fstype":"ntfs3", "fssize":2000000000000, "fsavail":500000000000, "rm":false, "hotplug":false, "tran":null, "mountpoints":["/media/tester/Backup Disk"]},
+            {"name":"sdb2", "path":"/dev/sdb2", "type":"part", "uuid":"5555-6666", "label":"OLD", "fstype":"vfat", "fssize":8000000000, "fsavail":1000000000, "rm":false, "hotplug":false, "tran":null, "mountpoints":[null]}
+         ]
+      },
+      {"name":"sr0", "path":"/dev/sr0", "type":"rom", "uuid":null, "label":null, "fstype":"swap", "fssize":null, "fsavail":null, "rm":true, "hotplug":false, "tran":"sata", "mountpoints":["[SWAP]"]}
+   ]
+}

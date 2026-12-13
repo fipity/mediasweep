@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mediasweep"
+version = "0.1.0"
+description = "Find duplicates, rename movies & TV, and sort photos by date and place — safely, with preview and undo."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = [
+    "PySide6-Essentials>=6.8",
+    "xxhash>=3.4",
+    "blake3>=0.4",
+    "tomli-w>=1.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-qt>=4.4"]
+
+[project.scripts]
+mediasweep = "mediasweep.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+markers = [
+    "fs: tests that mount real FAT/exFAT/NTFS images (may prompt for a password)",
+    "ui: tests that build Qt widgets (run offscreen)",
+]
