@@ -1,5 +1,4 @@
 import os
-import shutil
 import threading
 
 import pytest

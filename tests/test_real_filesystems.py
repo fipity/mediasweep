@@ -103,3 +103,43 @@ def test_trash_and_restore_on_real_filesystem(mounted, tmp_path):
     assert back.restored == 2 and not back.problems
     assert open(os.path.join(mp, "DCIM", "copy one.bin"), "rb").read() == data
     history.close()
+
+
+def test_cross_drive_move_safe_names_clash_and_undo(mounted, tmp_path):
+    from mediasweep.core.executor import apply_plan, undo_batch
+    from mediasweep.core.fsnames import family, safe_relpath
+    from mediasweep.core.plan import Plan, make_move, validate
+
+    fs, mp = mounted
+    drives = list_drives()
+    drive = drive_for_path(mp, drives)
+    fam = family(drive.fstype)
+    data = os.urandom(200_000)
+    src = write(tmp_path / "laptop" / "clip.mp4", data, mtime=1_700_000_000)  # FAT can't store pre-1980 dates
+    other = write(tmp_path / "laptop" / "photo.jpg", b"new photo")
+    write(os.path.join(mp, "Photos", "PHOTO.JPG"), b"already on the stick")
+
+    rel = safe_relpath("Show: Pilot? <1>/clip.mp4", fam)
+    assert rel == "Show - Pilot 1/clip.mp4"
+    plan = validate(Plan("move", "real fs", [
+        make_move(str(src), os.path.join(mp, rel), drives),
+        make_move(str(other), os.path.join(mp, "Photos", "photo.jpg"), drives),  # clashes, any case
+    ]))
+    assert plan.moves[0].ok, plan.moves[0].problems
+    assert "already exists" in plan.moves[1].problems[0]
+
+    history = History(tmp_path / "history.db")
+    rep = apply_plan(plan, history)
+    assert rep.done == 1, rep.failed
+    assert open(os.path.join(mp, rel), "rb").read() == data
+    assert abs(os.stat(os.path.join(mp, rel)).st_mtime - 1_700_000_000) <= 2  # FAT keeps 2 s precision
+    assert not src.exists()
+    assert open(os.path.join(mp, "Photos", "PHOTO.JPG"), "rb").read() == b"already on the stick"
+
+    back = undo_batch(history, rep.batch_id, list_drives())
+    assert back.undone == 1, back.problems
+    assert src.read_bytes() == data
+    assert not os.path.exists(os.path.join(mp, rel))
+    assert not os.path.exists(os.path.join(mp, "Show - Pilot 1"))  # folder it created is gone
+    assert os.listdir(os.path.join(mp, f".Trash-{os.getuid()}", "files")) == ["clip.mp4"]  # copy in stick's Trash
+    history.close()

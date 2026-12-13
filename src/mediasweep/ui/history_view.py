@@ -1,4 +1,4 @@
-"""History tab: every batch of changes, what happened to each file, and restore."""
+"""History tab: every batch of changes, what happened to each file, and undo."""
 
 from __future__ import annotations
 
@@ -13,15 +13,22 @@ from PySide6.QtWidgets import (
 )
 
 from ..core.drives import Drive
-from ..core.dupes.trash_runner import restore_batch
-from ..core.history import DONE, History
+from ..core.executor import undo_batch
+from ..core.history import DONE, History, Op
 from .fmt import human_size
 
 ROLE_ID = Qt.UserRole + 1
-STATUS_TEXT = {
-    "done": "In Trash", "restored": "Restored", "failed": "Failed", "skipped": "Skipped",
-    "pending": "Interrupted",
-}
+STATUS_TEXT = {"failed": "Failed", "skipped": "Left alone", "pending": "Interrupted"}
+DONE_TEXT = {"trash": "In Trash", "move": "Moved", "copy_move": "Copied, original in Trash", "mkdir": "Folder created"}
+UNDONE_TEXT = {"trash": "Restored", "mkdir": "Folder removed"}
+
+
+def status_text(op: Op) -> str:
+    if op.status == DONE:
+        return DONE_TEXT.get(op.op, "Done")
+    if op.status == "restored":
+        return UNDONE_TEXT.get(op.op, "Undone")
+    return STATUS_TEXT.get(op.status, op.status)
 
 
 class HistoryView(QWidget):
@@ -38,14 +45,14 @@ class HistoryView(QWidget):
         self.batches.currentItemChanged.connect(self._show_ops)
 
         self.ops = QTreeWidget()
-        self.ops.setHeaderLabels(["File", "Drive", "Status", "Size", "Note"])
+        self.ops.setHeaderLabels(["File", "Moved to", "Status", "Size", "Note"])
         self.ops.setRootIsDecorated(False)
         self.ops.setSelectionMode(QTreeWidget.ExtendedSelection)
         self.ops.setTextElideMode(Qt.ElideMiddle)
 
-        self.restore_all = QPushButton("Restore whole batch")
+        self.restore_all = QPushButton("Undo whole batch")
         self.restore_all.clicked.connect(lambda: self._restore(selected_only=False))
-        self.restore_sel = QPushButton("Restore selected files")
+        self.restore_sel = QPushButton("Undo selected files")
         self.restore_sel.clicked.connect(lambda: self._restore(selected_only=True))
         self.open_log = QPushButton("Open log")
         self.open_log.clicked.connect(self._open_log)
@@ -63,7 +70,8 @@ class HistoryView(QWidget):
         split.addWidget(self.ops)
         split.setSizes([250, 400])
 
-        self.note = QLabel("Every change mediasweep makes is listed here and can be put back.")
+        self.note = QLabel("Every change mediasweep makes is listed here and can be undone. "
+                           "Undo never overwrites anything and skips files you've changed since.")
         self.note.setWordWrap(True)
         lay = QVBoxLayout(self)
         lay.addWidget(self.note)
@@ -80,7 +88,8 @@ class HistoryView(QWidget):
         self.batches.clear()
         for b in self.history.batches():
             when = dt.datetime.fromtimestamp(b.created).strftime("%Y-%m-%d %H:%M")
-            it = QTreeWidgetItem([when, b.title, str(b.count), human_size(b.freed), b.status])
+            freed = human_size(b.freed) if b.kind == "trash" else ""
+            it = QTreeWidgetItem([when, b.title, str(b.count), freed, b.status])
             it.setData(0, ROLE_ID, b.id)
             self.batches.addTopLevelItem(it)
             if b.id == current:
@@ -104,17 +113,35 @@ class HistoryView(QWidget):
         if bid is None:
             return
         mounts = {d.uuid: d.mountpoint for d in self.drives}
+
+        def show(uuid: str, label: str | None, rel: str | None) -> str:
+            if rel is None:
+                return ""
+            mp = mounts.get(uuid)
+            return os.path.join(mp, rel) if mp else f"{label or uuid}: {rel}"
+
         for op in self.history.ops(bid):
-            mp = mounts.get(op.drive_uuid)
-            shown = os.path.join(mp, op.src_rel) if mp else f"{op.drive_label or op.drive_uuid}: {op.src_rel}"
-            it = QTreeWidgetItem([shown, op.drive_label or op.drive_uuid,
-                                  STATUS_TEXT.get(op.status, op.status), human_size(op.size), op.error or ""])
-            it.setToolTip(0, shown + (f"\nIn Trash as: {op.dst_rel}" if op.dst_rel else ""))
+            shown = show(op.drive_uuid, op.drive_label, op.src_rel)
+            if op.op == "trash":
+                target = "Trash"
+            elif op.op == "mkdir":
+                target = ""
+            else:
+                target = show(op.target_drive, op.dst_drive_label or op.drive_label, op.dst_rel)
+            it = QTreeWidgetItem([shown, target, status_text(op), human_size(op.size) if op.size else "",
+                                  op.error or ""])
+            it.setToolTip(0, shown)
+            it.setToolTip(1, target if op.op != "trash" else f"In Trash as: {op.dst_rel}")
             it.setData(0, ROLE_ID, op.id)
-            if op.status != DONE:
+            if op.status != DONE or op.op == "mkdir":
                 it.setFlags(it.flags() & ~Qt.ItemIsSelectable)
             self.ops.addTopLevelItem(it)
-        self.ops.header().setSectionResizeMode(0, QHeaderView.Stretch)
+        hdr = self.ops.header()
+        hdr.setSectionResizeMode(0, QHeaderView.Interactive)
+        hdr.setSectionResizeMode(1, QHeaderView.Interactive)
+        self.ops.setColumnWidth(0, 420)
+        self.ops.setColumnWidth(1, 420)
+        self.ops.resizeColumnToContents(2)
 
     def _restore(self, selected_only: bool) -> None:
         bid = self._current_batch()
@@ -122,21 +149,21 @@ class HistoryView(QWidget):
             return
         ids = {it.data(0, ROLE_ID) for it in self.ops.selectedItems()} if selected_only else None
         if selected_only and not ids:
-            self.note.setText("Select one or more files that are in the Trash first.")
+            self.note.setText("Select one or more files to undo first.")
             return
         QGuiApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            rep = restore_batch(self.history, bid, self.drives, op_ids=ids)
+            rep = undo_batch(self.history, bid, self.drives, op_ids=ids)
         finally:
             QGuiApplication.restoreOverrideCursor()
         self.reload()
-        msg = f"Restored {rep.restored} file{'s' if rep.restored != 1 else ''}."
+        msg = f"Put back {rep.undone} file{'s' if rep.undone != 1 else ''}."
         if rep.problems:
-            msg += f" {len(rep.problems)} couldn't be restored:\n\n" + "\n".join(
+            msg += f" {len(rep.problems)} couldn't be put back:\n\n" + "\n".join(
                 f"• {os.path.basename(p)}: {why}" for p, why in rep.problems[:20])
-            QMessageBox.warning(self, "Restore", msg)
+            QMessageBox.warning(self, "Undo", msg)
         self.note.setText(msg.split("\n")[0])
-        if rep.restored:
+        if rep.undone:
             self.restored.emit()
 
     def _open_log(self) -> None:

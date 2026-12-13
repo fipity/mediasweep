@@ -59,7 +59,7 @@ class ConfirmTrashDialog(QDialog):
                 files.addTopLevelItem(QTreeWidgetItem([label, size]))
             if item.freed == 0:
                 files.addTopLevelItem(QTreeWidgetItem(
-                    [f"   ↳ frees no space: other hard links outside this scan still use the data", ""]))
+                    ["   ↳ frees no space: other hard links outside this scan still use the data", ""]))
         files.header().setSectionResizeMode(0, QHeaderView.Stretch)
 
         buttons = QDialogButtonBox()

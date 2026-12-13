@@ -23,8 +23,8 @@ Scans only ever read files.
 |---|---|---|
 | 1 | Drive detection, scanning, exact duplicates | ✅ done |
 | 2 | Safe trashing (per-drive Trash, last-copy guard, log, restore) | ✅ done |
-| 3 | Shared preview / apply / undo engine | next |
-| 4 | Movie & TV detection + TMDB + renaming | planned |
+| 3 | Shared preview / apply / undo engine | ✅ done |
+| 4 | Movie & TV detection + TMDB + renaming | next |
 | 5 | Subtitles, folders, junk clean-up | planned |
 | 6 | Photo & video sorter (dates, GPS + time events, offline places, map) | planned |
 | 7 | Similar photos, same movie in different quality | planned |
@@ -65,6 +65,26 @@ Scans only ever read files.
   anything. Works even if a USB stick mounts at a different path.
 - If the app is interrupted mid-batch, the next start works out what actually
   happened to each file.
+
+### Preview, apply and undo (shared by every tool)
+
+- Every rename or move is shown first in a preview table: where each file is
+  now, what it will become, the details, and any problem. Tick or untick rows;
+  rows with problems are left alone. Nothing changes until **Apply**.
+- **Never overwrites**: renames are atomic and refuse an existing name, even one
+  that appears after the preview was made.
+- **Names that suit the drive**: on FAT32, exFAT and NTFS, characters like
+  `: ? * " < > |`, trailing dots and spaces, and reserved names (CON, NUL, …)
+  are fixed, e.g. `Show: Pilot?` becomes `Show - Pilot`. Name length limits and
+  case-insensitive clashes (`IMG_0002.jpg` vs `img_0002.JPG`) are checked, and
+  files over 4 GB are refused for FAT32.
+- **Moving to another drive**: copy, then re-read and compare with BLAKE3, and
+  only then move the original to its drive's Trash. Free space is checked first.
+- **Undo** any batch, or selected files, from History. Undo runs newest first,
+  never overwrites, skips files you've changed since, and removes empty
+  folders it created.
+- **Tools → Move files to a folder…** uses the engine directly: move a folder's
+  files to another folder or drive, with the full preview and undo.
 
 ## Install (development)
 

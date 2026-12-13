@@ -87,3 +87,34 @@ class TrashJob(QRunnable):
         finally:
             if history:
                 history.close()
+
+
+class ApplySignals(QObject):
+    progress = Signal(int, int, str)  # index, total, path
+    finished = Signal(object)         # ApplyReport
+    failed = Signal(str)
+
+
+class ApplyJob(QRunnable):
+    """Applies a confirmed Plan through the journaled executor."""
+
+    def __init__(self, plan, control: ScanControl):
+        super().__init__()
+        self.setAutoDelete(True)
+        self.plan, self.control = plan, control
+        self.signals = ApplySignals()
+
+    def run(self) -> None:
+        from ..core.executor import apply_plan
+
+        history = None
+        try:
+            history = History()
+            report = apply_plan(self.plan, history, control=self.control,
+                                progress=lambda i, n, p: self.signals.progress.emit(i, n, p))
+            self.signals.finished.emit(report)
+        except Exception:
+            self.signals.failed.emit(traceback.format_exc())
+        finally:
+            if history:
+                history.close()

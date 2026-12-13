@@ -25,6 +25,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote, unquote_to_bytes
 
+from .fsops import rename_noreplace
+
 
 class TrashError(OSError):
     pass
@@ -208,7 +210,7 @@ class Trasher:
                 fh.write(body)
                 fh.flush()
                 os.fsync(fh.fileno())
-            os.rename(path, target)  # same filesystem only: never a copy
+            rename_noreplace(path, target)  # same filesystem only: never a copy, never overwrites
         except BaseException:
             try:
                 os.unlink(info_path)  # our own metadata, never the user's file
@@ -228,9 +230,7 @@ class Trasher:
         os.makedirs(os.path.dirname(original_path), exist_ok=True)
         if os.stat(os.path.dirname(original_path)).st_dev != os.lstat(trashed_path).st_dev:
             raise TrashError(errno.EXDEV, "Original folder is now on a different filesystem")
-        # We've just checked the name is free. (os.link + unlink would close the tiny
-        # race window, but hard links don't exist on FAT/exFAT.)
-        os.rename(trashed_path, original_path)
+        rename_noreplace(trashed_path, original_path)
         try:
             os.unlink(info_path)
         except FileNotFoundError:

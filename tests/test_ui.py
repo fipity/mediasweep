@@ -133,3 +133,49 @@ def test_confirm_dialog_and_trash_job_and_history_restore(qtbot, tmp_path):
     hv._restore(selected_only=False)
     assert (tmp_path / "laptop" / "sub" / "a.bin").exists() and (tmp_path / "usb" / "a.bin").exists()
     assert hv.batches.topLevelItem(0).text(4) == "restored"
+
+
+def test_preview_table_ticks_problems_and_apply(qtbot, tmp_path):
+    from mediasweep.core.plan import Plan, make_move, validate
+    from mediasweep.ui.preview_table import PreviewTable
+
+    d = make_drive(tmp_path / "disk", "D1")
+    a = write(tmp_path / "disk" / "a.txt", "a")
+    b = write(tmp_path / "disk" / "b.txt", "b")
+    write(tmp_path / "disk" / "taken.txt", "t")
+    plan = validate(Plan("rename", "t", [
+        make_move(str(a), str(tmp_path / "disk" / "A1.txt"), [d]),
+        make_move(str(b), str(tmp_path / "disk" / "taken.txt"), [d]),
+    ]))
+    t = PreviewTable(plan)
+    qtbot.addWidget(t)
+    m = t.model
+    assert m.flags(m.index(1, 0)) & Qt.ItemIsUserCheckable == Qt.NoItemFlags  # problem rows can't be ticked
+    assert "1</b> of 2" in t.summary.text() and t.apply_btn.isEnabled()
+    m.setData(m.index(0, 0), Qt.Unchecked.value, Qt.CheckStateRole)
+    assert not t.apply_btn.isEnabled()
+    t.model.set_all(True)
+    with qtbot.waitSignal(t.apply_requested) as sig:
+        t.apply_btn.click()
+    assert sig.args[0] is plan
+    t.show_combo.setCurrentIndex(t.show_combo.findData("problems"))
+    assert t.proxy.rowCount() == 1
+
+
+def test_move_dialog_previews_and_applies(qtbot, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    from mediasweep.ui.move_tool import MoveFilesDialog
+
+    d = make_drive(tmp_path / "disk", "D1")
+    write(tmp_path / "disk" / "in" / "a.txt", "a")
+    dlg = MoveFilesDialog([d])
+    qtbot.addWidget(dlg)
+    dlg.src.setText(str(tmp_path / "disk" / "in"))
+    dlg.dst.setText(str(tmp_path / "disk" / "out"))
+    dlg.build()
+    assert dlg.preview.model and len(dlg.preview.model.plan.moves) == 1
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
+    dlg.preview.apply_btn.click()
+    qtbot.waitUntil(lambda: dlg.applied_batch is not None, timeout=5000)
+    assert (tmp_path / "disk" / "out" / "a.txt").read_text() == "a"

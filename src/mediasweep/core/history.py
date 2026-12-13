@@ -50,8 +50,20 @@ CREATE TABLE IF NOT EXISTS ops (
 CREATE INDEX IF NOT EXISTS ops_batch ON ops(batch_id, seq);
 """
 
+# Columns added in Phase 3 (move/rename/copy). Added with ALTER TABLE when missing.
+EXTRA_COLUMNS = {
+    "dst_drive_uuid": "TEXT",     # target drive for move/copy_move (NULL = same as drive_uuid)
+    "dst_drive_label": "TEXT",
+    "trash_rel": "TEXT",          # copy_move: where the original went, on the source drive
+    "trash_info_rel": "TEXT",
+    "mtime_ns": "INTEGER",        # mtime of the result, to check nothing changed before undo
+    "hash": "TEXT",               # BLAKE3 of verified copies
+}
+
 # op status values
 PENDING, DONE, FAILED, SKIPPED, RESTORED = "pending", "done", "failed", "skipped", "restored"
+UNDONE = RESTORED  # one word for "put back", whatever the operation was
+# op kinds: "trash", "move" (same drive), "copy_move" (other drive: copy, verify, trash original), "mkdir"
 
 
 @dataclass
@@ -82,6 +94,20 @@ class Op:
     size: int
     freed: int
     error: str | None
+    dst_drive_uuid: str | None = None
+    dst_drive_label: str | None = None
+    trash_rel: str | None = None
+    trash_info_rel: str | None = None
+    mtime_ns: int | None = None
+    hash: str | None = None
+
+    @property
+    def target_drive(self) -> str:
+        return self.dst_drive_uuid or self.drive_uuid
+
+
+OP_COLUMNS = ("id, batch_id, seq, op, status, drive_uuid, drive_label, src_rel, dst_rel, info_rel, "
+              "size, freed, error, dst_drive_uuid, dst_drive_label, trash_rel, trash_info_rel, mtime_ns, hash")
 
 
 def default_path() -> Path:
@@ -96,6 +122,10 @@ class History:
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.execute("PRAGMA synchronous=FULL")  # history must survive a crash
         self.conn.executescript(SCHEMA)
+        have = {r[1] for r in self.conn.execute("PRAGMA table_info(ops)")}
+        for col, typ in EXTRA_COLUMNS.items():
+            if col not in have:
+                self.conn.execute(f"ALTER TABLE ops ADD COLUMN {col} {typ}")
         self.conn.commit()
 
     def close(self) -> None:
@@ -120,20 +150,29 @@ class History:
         return batch_id
 
     def add_op(self, batch_id: int, seq: int, op: str, drive_uuid: str, drive_label: str,
-               src_rel: str, size: int) -> int:
+               src_rel: str, size: int, dst_rel: str | None = None, dst_drive_uuid: str | None = None,
+               dst_drive_label: str | None = None) -> int:
+        """Record an operation as pending BEFORE doing it."""
         cur = self.conn.execute(
-            """INSERT INTO ops (batch_id, seq, op, status, drive_uuid, drive_label, src_rel, size, updated)
-               VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?)""",
-            (batch_id, seq, op, drive_uuid, drive_label, src_rel, size, time.time()))
+            """INSERT INTO ops (batch_id, seq, op, status, drive_uuid, drive_label, src_rel, size, updated,
+                                dst_rel, dst_drive_uuid, dst_drive_label)
+               VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (batch_id, seq, op, drive_uuid, drive_label, src_rel, size, time.time(),
+             dst_rel, dst_drive_uuid, dst_drive_label))
         self.conn.commit()
         return cur.lastrowid
 
     def finish_op(self, op_id: int, status: str, dst_rel: str | None = None,
-                  info_rel: str | None = None, freed: int = 0, error: str | None = None) -> None:
+                  info_rel: str | None = None, freed: int = 0, error: str | None = None,
+                  trash_rel: str | None = None, trash_info_rel: str | None = None,
+                  mtime_ns: int | None = None, hash: str | None = None) -> None:
         self.conn.execute(
             """UPDATE ops SET status=?, dst_rel=COALESCE(?, dst_rel), info_rel=COALESCE(?, info_rel),
-               freed=?, error=?, updated=? WHERE id=?""",
-            (status, dst_rel, info_rel, freed, error, time.time(), op_id))
+               freed=?, error=?, updated=?, trash_rel=COALESCE(?, trash_rel),
+               trash_info_rel=COALESCE(?, trash_info_rel), mtime_ns=COALESCE(?, mtime_ns),
+               hash=COALESCE(?, hash) WHERE id=?""",
+            (status, dst_rel, info_rel, freed, error, time.time(), trash_rel, trash_info_rel,
+             mtime_ns, hash, op_id))
         self.conn.commit()
         self._log_op(op_id)
 
@@ -175,7 +214,7 @@ class History:
             return
         log_path, status, label, uuid, src, dst, size, err = row
         line = "\t".join([dt.datetime.now().isoformat(timespec="seconds"), status,
-                          f"{label or ''} ({uuid})", src, dst or "", str(size), err or ""])
+                          f"{label or ''} ({uuid})", src or "", dst or "", str(size), err or ""])
         with open(log_path, "a", encoding="utf-8") as fh:
             fh.write(line + "\n")
 
@@ -188,7 +227,7 @@ class History:
 
     def batches(self, batch_id: int | None = None) -> list[Batch]:
         sql = """SELECT b.id, b.kind, b.title, b.created, b.finished, b.status, b.log_path,
-                        COALESCE(SUM(CASE WHEN o.status IN ('done','restored') THEN 1 END), 0),
+                        COALESCE(SUM(CASE WHEN o.status IN ('done','restored') AND o.op != 'mkdir' THEN 1 END), 0),
                         COALESCE(SUM(CASE WHEN o.status='done' THEN o.freed END), 0)
                  FROM batches b LEFT JOIN ops o ON o.batch_id = b.id"""
         args: tuple = ()
@@ -199,15 +238,11 @@ class History:
         return [Batch(*r) for r in self.conn.execute(sql, args).fetchall()]
 
     def ops(self, batch_id: int) -> list[Op]:
-        cur = self.conn.execute(
-            """SELECT id, batch_id, seq, op, status, drive_uuid, drive_label, src_rel, dst_rel, info_rel,
-                      size, freed, error FROM ops WHERE batch_id=? ORDER BY seq, id""", (batch_id,))
+        cur = self.conn.execute(f"SELECT {OP_COLUMNS} FROM ops WHERE batch_id=? ORDER BY seq, id", (batch_id,))
         return [Op(*r) for r in cur.fetchall()]
 
     def pending_ops(self) -> list[Op]:
-        cur = self.conn.execute(
-            """SELECT id, batch_id, seq, op, status, drive_uuid, drive_label, src_rel, dst_rel, info_rel,
-                      size, freed, error FROM ops WHERE status='pending' ORDER BY batch_id, seq""")
+        cur = self.conn.execute(f"SELECT {OP_COLUMNS} FROM ops WHERE status='pending' ORDER BY batch_id, seq")
         return [Op(*r) for r in cur.fetchall()]
 
     def running_batches(self) -> list[int]:

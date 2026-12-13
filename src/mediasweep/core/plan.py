@@ -1,0 +1,180 @@
+"""A Plan is a list of proposed file moves/renames, shown in the preview before anything happens.
+
+Every tool (renamer, sorter, move tool) builds a Plan; validate() marks problems
+on each row; only ticked rows without problems are applied by core.executor.
+"""
+
+from __future__ import annotations
+
+import os
+import stat
+from collections import defaultdict
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from .drives import Drive, drive_for_path
+from .fsnames import FAT32_MAX_FILE, family, name_key, name_problems
+
+FREE_SPACE_MARGIN = 64 * 1024 * 1024  # leave some room on the target drive (at most this,
+
+
+def _margin(drive: Drive) -> int:  # or 2% of a small drive)
+    return min(FREE_SPACE_MARGIN, drive.size // 50)
+
+
+@dataclass
+class FileMove:
+    src: str
+    dst: str
+    src_drive: Drive
+    dst_drive: Drive
+    size: int = 0
+    mtime_ns: int = 0
+    checked: bool = True
+    problems: list[str] = field(default_factory=list)
+    info: dict = field(default_factory=dict)  # tool-specific details shown in the preview
+    group: str = ""                           # e.g. an event folder, for group-level ticking
+
+    @property
+    def cross_drive(self) -> bool:
+        return self.src_drive.uuid != self.dst_drive.uuid
+
+    @property
+    def ok(self) -> bool:
+        return not self.problems
+
+    @property
+    def dst_rel(self) -> str:
+        return os.path.relpath(self.dst, self.dst_drive.mountpoint)
+
+    @property
+    def src_rel(self) -> str:
+        return os.path.relpath(self.src, self.src_drive.mountpoint)
+
+
+@dataclass
+class Plan:
+    kind: str     # "move", "rename", "sort", ...
+    title: str
+    moves: list[FileMove] = field(default_factory=list)
+
+    def active(self) -> list[FileMove]:
+        return [m for m in self.moves if m.checked and m.ok]
+
+    @property
+    def problem_count(self) -> int:
+        return sum(1 for m in self.moves if m.problems)
+
+
+class UnknownDrive(ValueError):
+    pass
+
+
+def make_move(src: str, dst: str, drives: list[Drive], **kw) -> FileMove:
+    src, dst = os.path.abspath(src), os.path.abspath(dst)
+    sd, dd = drive_for_path(src, drives), drive_for_path(dst, drives)
+    if sd is None or dd is None:
+        raise UnknownDrive(f"Not on a known drive: {src if sd is None else dst}")
+    try:
+        st = os.lstat(src)
+        size, mtime = st.st_size, st.st_mtime_ns
+    except OSError:
+        size, mtime = 0, 0
+    return FileMove(src, dst, sd, dd, size, mtime, **kw)
+
+
+class _Listing:
+    """Cached, case-aware view of directory contents for clash checks."""
+
+    def __init__(self):
+        self._cache: dict[tuple[str, str], set[str] | None] = {}
+
+    def keys(self, directory: str, fam: str) -> set[str] | None:
+        k = (directory, fam)
+        if k not in self._cache:
+            try:
+                self._cache[k] = {name_key(n, fam) for n in os.listdir(directory)}
+            except FileNotFoundError:
+                self._cache[k] = None
+            except NotADirectoryError:
+                self._cache[k] = {"\0not-a-dir"}
+        return self._cache[k]
+
+    def exists(self, path: str, fam: str) -> bool:
+        keys = self.keys(os.path.dirname(path), fam)
+        return bool(keys) and name_key(os.path.basename(path), fam) in keys
+
+
+def _parent_problem(path: str, stop: str) -> str | None:
+    """A folder on the way to `path` exists but is a file."""
+    d = os.path.dirname(path)
+    while len(d) > len(stop):
+        if os.path.lexists(d):
+            return None if os.path.isdir(d) and not os.path.islink(d) else f"'{os.path.basename(d)}' is a file, not a folder"
+        d = os.path.dirname(d)
+    return None
+
+
+def validate(plan: Plan, free_space: Callable[[Drive], int | None] = lambda d: d.free_bytes()) -> Plan:
+    listing = _Listing()
+    for m in plan.moves:
+        m.problems = []
+        fam = family(m.dst_drive.fstype)
+        try:
+            st = os.lstat(m.src)
+        except OSError:
+            m.problems.append("The original file is missing")
+            continue
+        if stat.S_ISLNK(st.st_mode):
+            m.problems.append("Is a symlink (left alone)")
+            continue
+        if not stat.S_ISREG(st.st_mode):
+            m.problems.append("Not a regular file")
+            continue
+        if m.mtime_ns and (st.st_size != m.size or st.st_mtime_ns != m.mtime_ns):
+            m.problems.append("Changed since the preview was made; refresh")
+            continue
+        m.size, m.mtime_ns = st.st_size, st.st_mtime_ns
+        if m.src == m.dst:
+            m.problems.append("Already in place")
+            continue
+        m.problems += name_problems(m.dst_rel, fam)
+        if fam == "vfat" and m.size > FAT32_MAX_FILE:
+            m.problems.append("Too big for a FAT32 drive (4 GB limit)")
+        same_file = (os.path.dirname(m.src) == os.path.dirname(m.dst) and not m.cross_drive
+                     and name_key(os.path.basename(m.src), fam) == name_key(os.path.basename(m.dst), fam))
+        if not same_file and listing.exists(m.dst, fam):
+            m.problems.append("A file with this name already exists there")
+        p = _parent_problem(m.dst, m.dst_drive.mountpoint)
+        if p:
+            m.problems.append(p)
+
+    # Clashes inside the batch (only rows that would actually be applied).
+    def full_key(m: FileMove) -> tuple[str, str]:
+        fam = family(m.dst_drive.fstype)
+        return m.dst_drive.uuid, "/".join(name_key(p, fam) for p in m.dst_rel.split("/"))
+
+    sources = {(m.src_drive.uuid, m.src) for m in plan.moves if m.checked}
+    seen: dict[tuple[str, str], FileMove] = {}
+    for m in plan.moves:
+        if not (m.checked and m.ok):
+            continue
+        k = full_key(m)
+        if k in seen:
+            m.problems.append(f"Another file in this batch is also going to {os.path.basename(m.dst)}")
+            continue
+        seen[k] = m
+        if (m.dst_drive.uuid, m.dst) in sources and m.dst != m.src:
+            m.problems.append("The new name belongs to another file in this batch; do it in two steps")
+
+    # Free space for copies to other drives.
+    need: dict[str, int] = defaultdict(int)
+    for m in plan.moves:
+        if not (m.checked and m.ok and m.cross_drive):
+            continue
+        free = free_space(m.dst_drive)
+        need[m.dst_drive.uuid] += m.size
+        if free is not None and need[m.dst_drive.uuid] > free - _margin(m.dst_drive):
+            m.problems.append(f"Not enough free space on {m.dst_drive.display_name}")
+            need[m.dst_drive.uuid] -= m.size
+    return plan

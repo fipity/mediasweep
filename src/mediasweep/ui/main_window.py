@@ -50,7 +50,7 @@ class MainWindow(QMainWindow):
         self.exact.trash_requested.connect(self.trash_selected)
         self.history_view = HistoryView(self.history)
         self.history_view.restored.connect(
-            lambda: self.status.setText("Files restored. Scan again to see them among the duplicates."))
+            lambda: self.status.setText("Undone. Scan again to see the files among the duplicates."))
         self.drives_panel.drives_changed.connect(self._on_drives_changed)
 
         dup_tabs = QTabWidget()
@@ -98,6 +98,8 @@ class MainWindow(QMainWindow):
         lay.addLayout(bar)
         self.setCentralWidget(central)
 
+        tools = self.menuBar().addMenu("&Tools")
+        tools.addAction("Move files to a folder…").triggered.connect(self._move_tool)
         about = self.menuBar().addMenu("&Help").addAction("About mediasweep")
         about.triggered.connect(self._about)
 
@@ -240,6 +242,15 @@ class MainWindow(QMainWindow):
                 + ("\n…" if len(report.skipped) > 15 else "")
                 + f"\n\nFull log: {report.log_path}")
         self.status.setText(msg + " Undo any time from History.")
+
+    def _move_tool(self) -> None:
+        from .move_tool import MoveFilesDialog
+
+        dlg = MoveFilesDialog(self.drives_panel.drives, self)
+        dlg.exec()
+        if dlg.applied_batch is not None:
+            self.history_view.reload()
+            self.status.setText("Files moved. Undo from the History tab if needed.")
 
     def _about(self) -> None:
         QMessageBox.about(

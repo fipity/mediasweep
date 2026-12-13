@@ -105,7 +105,8 @@ def test_failed_rename_leaves_file_and_cleans_up_info(env, monkeypatch):
     def boom(src, dst):
         raise OSError(errno.EXDEV, "Invalid cross-device link")
 
-    monkeypatch.setattr(os, "rename", boom)
+    from mediasweep.core import trash as trash_mod
+    monkeypatch.setattr(trash_mod, "rename_noreplace", boom)
     with pytest.raises(OSError):
         t.trash(str(f))
     monkeypatch.undo()

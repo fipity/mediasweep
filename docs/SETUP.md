@@ -53,6 +53,9 @@ to temporary folders.
 | Trashed files (home drive) | `~/.local/share/Trash/` (the normal desktop Trash) |
 | Trashed files (USB / external drive) | `<drive>/.Trash-<your uid>/` on that drive |
 
+Note: Ubuntu 26.04 mounts USB drives under `/run/media/<user>/`. mediasweep
+doesn't depend on the mount path; it identifies drives by UUID.
+
 Nothing is ever written to a drive being scanned.
 
 ## Getting a TMDB API key (from Phase 4)

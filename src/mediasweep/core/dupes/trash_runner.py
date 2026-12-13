@@ -17,7 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ..drives import Drive
-from ..history import DONE, FAILED, PENDING, RESTORED, SKIPPED, History
+from ..history import DONE, FAILED, PENDING, SKIPPED, History
 from ..scanner import Cancelled, ScanControl
 from ..trash import Trasher, TrashError
 from .exact import DupFile, DupGroup
@@ -210,94 +210,17 @@ def run_trash(plan: TrashPlan, selected: set[str], drives: list[Drive], history:
     return report
 
 
-@dataclass
-class RestoreReport:
-    restored: int = 0
-    problems: list[tuple[str, str]] = field(default_factory=list)
-
-
 def restore_batch(history: History, batch_id: int, drives: list[Drive],
-                  trasher: Trasher | None = None, op_ids: set[int] | None = None) -> RestoreReport:
-    """Move trashed files back to where they were. Never overwrites an existing file."""
-    trasher = trasher or Trasher()
-    by_uuid = {d.uuid: d for d in drives}
-    report = RestoreReport()
-    for op in history.ops(batch_id):
-        if op.op != "trash" or op.status != DONE or (op_ids is not None and op.id not in op_ids):
-            continue
-        drive = by_uuid.get(op.drive_uuid)
-        if drive is None or not os.path.isdir(drive.mountpoint):
-            report.problems.append((op.src_rel, f"Plug in {op.drive_label or op.drive_uuid} first"))
-            continue
-        original = os.path.join(drive.mountpoint, op.src_rel)
-        trashed = os.path.join(drive.mountpoint, op.dst_rel or "")
-        info = os.path.join(drive.mountpoint, op.info_rel or "")
-        try:
-            trasher.restore(trashed, info, original)
-        except (OSError, TrashError) as exc:
-            report.problems.append((original, exc.strerror or str(exc)))
-            continue
-        history.set_op_status(op.id, RESTORED)
-        report.restored += 1
-    history.finish_batch(batch_id)
-    return report
+                  trasher: Trasher | None = None, op_ids: set[int] | None = None):
+    """Put a trash batch back. (Same engine as every other undo.)"""
+    from ..executor import undo_batch
+
+    rep = undo_batch(history, batch_id, drives, trasher, op_ids)
+    rep.restored = rep.undone
+    return rep
 
 
 def recover_interrupted(history: History, drives: list[Drive], trasher: Trasher | None = None) -> int:
-    """Reconcile operations left 'pending' by a crash. Returns how many were fixed up."""
-    trasher = trasher or Trasher()
-    by_uuid = {d.uuid: d for d in drives}
-    fixed = 0
-    for op in history.pending_ops():
-        drive = by_uuid.get(op.drive_uuid)
-        if drive is None:
-            continue  # wait until that drive is plugged in
-        original = os.path.join(drive.mountpoint, op.src_rel)
-        if os.path.lexists(original):
-            history.finish_op(op.id, FAILED, error="Interrupted before it happened; file untouched")
-            fixed += 1
-            continue
-        # The file is gone: find which trash entry points at it.
-        found = _find_in_trash(original, trasher)
-        if found:
-            trashed, info = found
-            history.finish_op(op.id, DONE, dst_rel=os.path.relpath(trashed, drive.mountpoint),
-                              info_rel=os.path.relpath(info, drive.mountpoint),
-                              error="Recovered after an interruption")
-        else:
-            history.finish_op(op.id, FAILED, error="Interrupted; file not found at its old path or in the Trash")
-        fixed += 1
-    for batch_id in history.running_batches():
-        if not any(o.status == PENDING for o in history.ops(batch_id)):
-            history.finish_batch(batch_id)
-    return fixed
+    from ..executor import recover_interrupted as recover
 
-
-def _find_in_trash(original: str, trasher: Trasher) -> tuple[str, str] | None:
-    from ..trash import read_trashinfo
-
-    try:
-        loc = trasher.location_for(_existing_parent(os.path.dirname(original)))
-    except OSError:
-        return None
-    if not os.path.isdir(loc.info_dir):
-        return None
-    for name in os.listdir(loc.info_dir):
-        if not name.endswith(".trashinfo"):
-            continue
-        info = os.path.join(loc.info_dir, name)
-        try:
-            path, _ = read_trashinfo(info, loc.topdir)
-        except OSError:
-            continue
-        if path == original:
-            trashed = os.path.join(loc.files_dir, name[: -len(".trashinfo")])
-            if os.path.lexists(trashed):
-                return trashed, info
-    return None
-
-
-def _existing_parent(path: str) -> str:
-    while not os.path.exists(path):
-        path = os.path.dirname(path)
-    return path
+    return recover(history, drives, trasher)

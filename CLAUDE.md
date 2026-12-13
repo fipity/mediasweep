@@ -39,6 +39,17 @@ src/mediasweep/
                          (re-verify keeper & file just before each move) -> restore_batch; recover_interrupted
     trash.py             freedesktop Trash: Trasher.location_for/check_writable/trash/restore; rename only,
                          never copy; no home-Trash fallback for other filesystems; only unlinks .trashinfo
+    fsops.py             rename_noreplace (renameat2 RENAME_NOREPLACE + checked fallback), copy_verified
+                         (O_EXCL copy, fsync, re-read BLAKE3 compare; removes only its own failed copy), fsync_dir
+    fsnames.py           family(fstype) -> posix|vfat|exfat|ntfs; safe_name/safe_relpath; name_key (CI on
+                         FAT/exFAT/NTFS, NFC+casefold); length limits (bytes vs UTF-16); FAT32 4 GiB; numbered()
+    plan.py              FileMove(src,dst,drives,size,mtime,checked,problems,info,group) / Plan; make_move;
+                         validate(): missing/symlink/changed, name rules, CI clashes vs disk AND within batch,
+                         chains/swaps refused, FAT32 size, free space (margin min(64 MiB, 2% of drive))
+    executor.py          apply_plan (precheck, mkdir ops, move = rename_noreplace, copy_move = partial copy
+                         -> verify -> rename into place -> trash original), undo_batch (reverse order, all op
+                         kinds incl. trash), recover_interrupted (all op kinds), find_in_trash
+    movetool.py          build_move_plan for Tools > Move files to a folder
     history.py           history.db (batches, ops: pending->done/failed/skipped/restored, paths relative
                          to drive UUID) + plain-text logs/; write-ahead so crashes can be reconciled
   ui/                    PySide6 only
@@ -46,7 +57,10 @@ src/mediasweep/
     drives_panel.py      drive list (polls /proc/self/mountinfo every 2 s), extra folders, exclusions
     dupes_view.py        exact duplicates tree + preview pane; trash_requested signal, remove_paths()
     trash_dialog.py      ConfirmTrashDialog (per-drive counts/space/destination, file list; Cancel is default)
-    history_view.py      History tab: batches, ops, restore whole batch / selected, open log
+    history_view.py      History tab: batches, ops, Undo whole batch / selected (executor.undo_batch), open log
+    preview_table.py     PreviewTable (shared by every tool): model over Plan, tick/untick, filter, problems,
+                         debounced re-validate on tick changes, apply_requested(plan); optional thumbnail hook
+    move_tool.py         MoveFilesDialog (Tools menu)
     workers.py           QRunnable wrappers; signals carry results back to the UI thread
 tests/                   pytest; conftest isolates XDG dirs, provides make_drive/present/write
 ```
@@ -72,6 +86,11 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
   root (`scanner.excludes_for_root`), so an explicitly chosen folder is always scanned.
 - Tests never touch the real Trash: conftest points XDG_DATA_HOME at a temp dir.
   `fake_topdirs(*roots)` makes temp folders behave as separate filesystems for Trasher.
+- Op kinds in history: trash, move (same drive), copy_move (other drive), mkdir. Paths are stored
+  relative to their drive; copy_move also stores dst_drive_uuid and trash_rel (original's Trash spot).
+- New tools should: build a Plan with make_move -> validate -> show PreviewTable -> ApplyJob ->
+  reload History. Never call os.rename/shutil.move directly.
+- FAT/exFAT can't store dates before 1980 and keep mtimes to 2 s; compare with tolerance.
 - Ubuntu 26.04 mounts removable media under /run/media/<user>/ (not /media/<user>/);
   nothing should assume either, always use lsblk mount points.
 - Commit after each phase with tests passing; update this file's Status section.
@@ -104,10 +123,12 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
   enforced again at run time, pre-trash re-verification, confirmation dialog,
   history.db + text logs, History tab with restore, crash reconciliation on start.
   59 tests + 3 opt-in real-filesystem tests (FAT32, exFAT, NTFS all passing).
-- **Next: Phase 3, shared preview/apply/undo engine**: generalise history ops to
-  rename/move/copy (`core/plan.py` Operation model, `core/executor.py`), FS-safe
-  names per filesystem (`core/fsnames.py`: `: ? * " < > |`, trailing dots/spaces,
-  255-unit names, case-insensitive clash checks on FAT/exFAT/NTFS, 4 GB FAT32
-  limit), cross-drive copy -> fsync -> BLAKE3 verify -> trash original, undo a
-  whole batch in reverse order, generic preview table widget. Trash restore in
-  History should become "Undo batch" using the same engine.
+- **Phase 3 done**: fsnames, fsops (no-overwrite rename, verified copy), Plan + validate,
+  executor (apply/undo/recover for all op kinds), PreviewTable, Tools > Move files to a folder,
+  History Undo. 115 tests + 6 opt-in real-filesystem tests (FAT32/exFAT/NTFS).
+- **Next: Phase 4, Movie & TV renamer**: guessit parsing (movie vs episode, title, year, S/E,
+  multi-episode), TMDB v3 client with SQLite response cache + confidence score + posters,
+  manual search/pick dialog, Settings screen (TMDB key, language, library root per drive),
+  Plex/Jellyfin target names built with fsnames.safe_name, preview via PreviewTable (poster
+  thumbnails via the thumbnail hook), apply/undo through the executor. Mock TMDB in tests.
+  TMDB attribution in About. Needs the owner's TMDB key in Settings or .env.
