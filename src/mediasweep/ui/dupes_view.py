@@ -94,6 +94,7 @@ class PreviewPane(QWidget):
 
 class ExactDupesView(QWidget):
     selection_changed = Signal(int, int)  # files selected, bytes freed
+    trash_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -144,7 +145,8 @@ class ExactDupesView(QWidget):
         self.notice.setStyleSheet("color: #b35c00")
         self.trash_btn = QPushButton("Move selected to Trash…")
         self.trash_btn.setEnabled(False)
-        self.trash_btn.setToolTip("Trashing arrives in Phase 2. This phase only finds and selects.")
+        self.trash_btn.setToolTip("Shows exactly what will move, per drive, before anything happens.")
+        self.trash_btn.clicked.connect(self.trash_requested)
         bottom = QHBoxLayout()
         bottom.addWidget(self.notice, 1)
         bottom.addWidget(self.trash_btn)
@@ -229,6 +231,7 @@ class ExactDupesView(QWidget):
         r = self.result
         if r is None:
             return
+        self.trash_btn.setEnabled(bool(self.selected))
         if not r.groups:
             self.summary.setText("No exact duplicates found.")
         else:
@@ -237,6 +240,20 @@ class ExactDupesView(QWidget):
                 f"<b>{len(r.groups)}</b> groups · <b>{human_size(r.total_wasted)}</b> wasted in total · "
                 f"{len(self.selected)} ticked ({human_size(freed)} would be freed)")
             self.selection_changed.emit(len(self.selected), freed)
+
+    def remove_paths(self, paths: set[str]) -> None:
+        """Drop files that are gone (trashed); groups left with one copy disappear."""
+        if not self.result or not paths:
+            return
+        kept = []
+        for g in self.result.groups:
+            g.files = [f for f in g.files if f.path not in paths]
+            if len(g.files) > 1:
+                kept.append(g)
+        self.result.groups = kept
+        self._group_of = {f.path: g for g in kept for f in g.files}
+        self.selected = {p for p in self.selected if p in self._group_of}
+        self._rebuild()
 
     # Interaction --------------------------------------------------------------
 

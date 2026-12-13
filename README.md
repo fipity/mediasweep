@@ -22,8 +22,8 @@ Scans only ever read files.
 | Phase | What | State |
 |---|---|---|
 | 1 | Drive detection, scanning, exact duplicates | ✅ done |
-| 2 | Safe trashing (per-drive Trash, last-copy guard, log) | next |
-| 3 | Shared preview / apply / undo engine | planned |
+| 2 | Safe trashing (per-drive Trash, last-copy guard, log, restore) | ✅ done |
+| 3 | Shared preview / apply / undo engine | next |
 | 4 | Movie & TV detection + TMDB + renaming | planned |
 | 5 | Subtitles, folders, junk clean-up | planned |
 | 6 | Photo & video sorter (dates, GPS + time events, offline places, map) | planned |
@@ -49,6 +49,22 @@ Scans only ever read files.
   shortest path, copy on a chosen drive) with manual overrides. You can never
   tick every copy in a group.
 - Image thumbnails, file details, **Open file** and **Open folder**.
+- **Move to Trash**, never permanent deletion, following the freedesktop.org
+  Trash spec. Files on USB/external drives go to that drive's own hidden
+  `.Trash-1000` folder, so nothing is copied onto the laptop. If a drive has no
+  usable Trash (e.g. it's read-only), its files are left alone.
+- A confirmation lists every file, with the count, space freed and Trash
+  location for each drive.
+- Just before each file moves, mediasweep re-checks that a kept copy still
+  exists unchanged and that the file hasn't changed since the scan. Anything
+  that doesn't check out is left alone and reported.
+- Hard links to the same data are trashed together, and the space freed is
+  counted honestly (zero if another hard link elsewhere keeps the data).
+- **History** tab: every batch, every file and what happened to it, a plain-text
+  log, and **Restore** (whole batch or selected files) that never overwrites
+  anything. Works even if a USB stick mounts at a different path.
+- If the app is interrupted mid-batch, the next start works out what actually
+  happened to each file.
 
 ## Install (development)
 

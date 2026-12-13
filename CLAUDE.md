@@ -35,10 +35,18 @@ src/mediasweep/
     hashing.py           quick_hash (xxh3-64 of size+head/mid/tail 64K), full_hash (BLAKE3)
     dupes/exact.py       size -> quick -> full grouping; hard links collapsed per (dev, inode)
     dupes/rules.py       keep rules, apply_rule, validate_selection / can_select (last-copy guard)
+    dupes/trash_runner.py plan_trash (validate + per-drive summary + preflight) -> run_trash
+                         (re-verify keeper & file just before each move) -> restore_batch; recover_interrupted
+    trash.py             freedesktop Trash: Trasher.location_for/check_writable/trash/restore; rename only,
+                         never copy; no home-Trash fallback for other filesystems; only unlinks .trashinfo
+    history.py           history.db (batches, ops: pending->done/failed/skipped/restored, paths relative
+                         to drive UUID) + plain-text logs/; write-ahead so crashes can be reconciled
   ui/                    PySide6 only
     main_window.py       drives panel | tool tabs | scan bar (Scan / Pause / Cancel)
     drives_panel.py      drive list (polls /proc/self/mountinfo every 2 s), extra folders, exclusions
-    dupes_view.py        exact duplicates tree + preview pane
+    dupes_view.py        exact duplicates tree + preview pane; trash_requested signal, remove_paths()
+    trash_dialog.py      ConfirmTrashDialog (per-drive counts/space/destination, file list; Cancel is default)
+    history_view.py      History tab: batches, ops, restore whole batch / selected, open log
     workers.py           QRunnable wrappers; signals carry results back to the UI thread
 tests/                   pytest; conftest isolates XDG dirs, provides make_drive/present/write
 ```
@@ -49,6 +57,7 @@ tests/                   pytest; conftest isolates XDG dirs, provides make_drive
 python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 .venv/bin/mediasweep
 .venv/bin/pytest -q            # UI tests run offscreen
+.venv/bin/pytest -m fs         # opt-in: real FAT32/exFAT/NTFS images via udisksctl loop-setup
 ```
 
 ## Conventions
@@ -61,6 +70,10 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
   (sqlite connections aren't shared across threads).
 - Default absolute exclusions (/usr, /var, /tmp, ...) only apply *below* a chosen
   root (`scanner.excludes_for_root`), so an explicitly chosen folder is always scanned.
+- Tests never touch the real Trash: conftest points XDG_DATA_HOME at a temp dir.
+  `fake_topdirs(*roots)` makes temp folders behave as separate filesystems for Trasher.
+- Ubuntu 26.04 mounts removable media under /run/media/<user>/ (not /media/<user>/);
+  nothing should assume either, always use lsblk mount points.
 - Commit after each phase with tests passing; update this file's Status section.
 
 ## Agreed decisions (from the plan review, 2026-12-14)
@@ -86,11 +99,15 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 
 ## Status
 
-- **Phase 1 done** (drives, scanning, cache, exact duplicates, keep rules, UI). 30 tests.
-- Trash button exists but is disabled until Phase 2.
-- **Next: Phase 2, safe trashing**: `core/trash.py` (freedesktop spec: topdir
-  `.Trash-<uid>` with relative paths in .trashinfo on removable drives, home Trash
-  for the home filesystem), re-verify kept + selected copies just before trashing,
-  confirmation dialog with count and space per drive, trash log in
-  `~/.local/share/mediasweep/`, restore from History. Hard-link aliases: trashing
-  one link frees nothing; decide how to show that.
+- **Phase 1 done**: drives, scanning, cache, exact duplicates, keep rules, UI.
+- **Phase 2 done**: freedesktop Trash (per-drive `.Trash-<uid>`), last-copy guard
+  enforced again at run time, pre-trash re-verification, confirmation dialog,
+  history.db + text logs, History tab with restore, crash reconciliation on start.
+  59 tests + 3 opt-in real-filesystem tests (FAT32, exFAT, NTFS all passing).
+- **Next: Phase 3, shared preview/apply/undo engine**: generalise history ops to
+  rename/move/copy (`core/plan.py` Operation model, `core/executor.py`), FS-safe
+  names per filesystem (`core/fsnames.py`: `: ? * " < > |`, trailing dots/spaces,
+  255-unit names, case-insensitive clash checks on FAT/exFAT/NTFS, 4 GB FAT32
+  limit), cross-drive copy -> fsync -> BLAKE3 verify -> trash original, undo a
+  whole batch in reverse order, generic preview table widget. Trash restore in
+  History should become "Undo batch" using the same engine.

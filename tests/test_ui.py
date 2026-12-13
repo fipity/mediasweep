@@ -81,3 +81,55 @@ def test_background_job_reports_results(qtbot, tmp_path):
     scan_res, dup_res = sig.args
     assert len(scan_res.entries) == 3
     assert len(dup_res.groups) == 1 and len(dup_res.groups[0].files) == 3
+
+
+def test_trash_button_follows_selection_and_trashed_files_disappear(qtbot, tmp_path):
+    drives, result = dup_result(tmp_path)
+    v = ExactDupesView()
+    qtbot.addWidget(v)
+    v.set_drives(drives)
+    v.set_result(result)
+    assert not v.trash_btn.isEnabled()
+    v.apply_rule()
+    assert v.trash_btn.isEnabled()
+    gone = set(list(v.selected)[:1])
+    v.remove_paths(gone)
+    assert len(v.result.groups[0].files) == 2 and not (v.selected & gone)
+    v.remove_paths({f.path for f in v.result.groups[0].files[:1]})
+    assert v.result.groups == [] and not v.trash_btn.isEnabled()
+
+
+def test_confirm_dialog_and_trash_job_and_history_restore(qtbot, tmp_path):
+    from mediasweep.core.dupes.rules import apply_rule
+    from mediasweep.core.dupes.trash_runner import plan_trash
+    from mediasweep.core.history import History
+    from mediasweep.core.trash import Trasher
+    from mediasweep.ui.history_view import HistoryView
+    from mediasweep.ui.trash_dialog import ConfirmTrashDialog
+    from mediasweep.ui.workers import TrashJob
+    from conftest import fake_topdirs
+
+    drives, result = dup_result(tmp_path)
+    sel = apply_rule(result.groups, "oldest")
+    plan = plan_trash(result.groups, sel, drives,
+                      trasher=Trasher(topdir_of=fake_topdirs(tmp_path / "laptop", tmp_path / "usb")))
+    dlg = ConfirmTrashDialog(plan)
+    qtbot.addWidget(dlg)
+    assert dlg.ok.text() == "Move 2 to Trash"
+
+    job = TrashJob(plan, sel, drives, set(), ScanControl())
+    job.setAutoDelete(False)
+    with qtbot.waitSignal(job.signals.finished, timeout=10000) as sig:
+        job.run()
+    report = sig.args[0]
+    assert report.trashed == 2, report.skipped
+    assert (tmp_path / "laptop" / "a.bin").exists()  # oldest copy kept
+
+    hv = HistoryView(History())
+    qtbot.addWidget(hv)
+    hv.set_drives(drives)
+    assert hv.batches.topLevelItemCount() == 1
+    assert hv.ops.topLevelItemCount() == 2
+    hv._restore(selected_only=False)
+    assert (tmp_path / "laptop" / "sub" / "a.bin").exists() and (tmp_path / "usb" / "a.bin").exists()
+    assert hv.batches.topLevelItem(0).text(4) == "restored"

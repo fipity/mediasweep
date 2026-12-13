@@ -31,6 +31,13 @@ python3 -m venv .venv
 .venv/bin/pytest
 ```
 
+Tests on real FAT32, exFAT and NTFS filesystems are opt-in because they briefly
+mount small image files on your desktop (via `udisksctl`, no password needed):
+
+```bash
+.venv/bin/pytest -m fs
+```
+
 UI tests run offscreen (`QT_QPA_PLATFORM=offscreen` is set in `tests/conftest.py`).
 Tests never touch your real config or cache: they redirect
 `MEDIASWEEP_CONFIG_DIR`, `MEDIASWEEP_CACHE_DIR` and `MEDIASWEEP_DATA_DIR`
@@ -42,7 +49,9 @@ to temporary folders.
 |---|---|
 | Settings (incl. TMDB key), mode 0600 | `~/.config/mediasweep/config.toml` |
 | Hash cache, thumbnails, TMDB responses | `~/.cache/mediasweep/` |
-| History / undo log, place-name data | `~/.local/share/mediasweep/` |
+| History / undo database (`history.db`) and plain-text logs (`logs/`) | `~/.local/share/mediasweep/` |
+| Trashed files (home drive) | `~/.local/share/Trash/` (the normal desktop Trash) |
+| Trashed files (USB / external drive) | `<drive>/.Trash-<your uid>/` on that drive |
 
 Nothing is ever written to a drive being scanned.
 

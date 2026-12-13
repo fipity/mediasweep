@@ -27,7 +27,7 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra"
+addopts = "-ra -m 'not fs'"
 markers = [
     "fs: tests that mount real FAT/exFAT/NTFS images (may prompt for a password)",
     "ui: tests that build Qt widgets (run offscreen)",

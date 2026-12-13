@@ -9,6 +9,8 @@ from PySide6.QtCore import QObject, QRunnable, Signal
 from ..core.cache import HashCache
 from ..core.drives import Drive
 from ..core.dupes.exact import find_exact_duplicates
+from ..core.dupes.trash_runner import TrashPlan, run_trash
+from ..core.history import History
 from ..core.scanner import Cancelled, Progress, ScanControl, scan
 
 
@@ -53,3 +55,35 @@ class DuplicateScanJob(QRunnable):
         finally:
             if cache:
                 cache.close()
+
+
+class TrashSignals(QObject):
+    progress = Signal(int, int, str)  # done, total, path
+    finished = Signal(object)         # TrashReport
+    failed = Signal(str)
+
+
+class TrashJob(QRunnable):
+    """Runs the already-confirmed TrashPlan. The core re-checks every file first."""
+
+    def __init__(self, plan: TrashPlan, selected: set[str], drives: list[Drive],
+                 stale: set[str], control: ScanControl):
+        super().__init__()
+        self.setAutoDelete(True)
+        self.plan, self.selected, self.drives, self.stale = plan, set(selected), drives, set(stale)
+        self.control = control
+        self.signals = TrashSignals()
+
+    def run(self) -> None:
+        history = None
+        try:
+            history = History()
+            report = run_trash(self.plan, self.selected, self.drives, history, self.stale,
+                               control=self.control,
+                               progress=lambda d, t, p: self.signals.progress.emit(d, t, p))
+            self.signals.finished.emit(report)
+        except Exception:
+            self.signals.failed.emit(traceback.format_exc())
+        finally:
+            if history:
+                history.close()

@@ -16,6 +16,8 @@ def isolated_dirs(tmp_path, monkeypatch):
     for name in ("CONFIG", "CACHE", "DATA"):
         d = tmp_path / f"_ms_{name.lower()}"
         monkeypatch.setenv(f"MEDIASWEEP_{name}_DIR", str(d))
+    # The real home Trash must never be touched: point XDG_DATA_HOME at a temp dir.
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "_xdg_data"))
     monkeypatch.delenv("TMDB_API_KEY", raising=False)
 
 
@@ -30,8 +32,25 @@ def present(drive: Drive) -> bool:
 
 
 def write(path: Path, data: bytes | str, mtime: float | None = None) -> Path:
+    path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data.encode() if isinstance(data, str) else data)
     if mtime is not None:
         os.utime(path, (mtime, mtime))
     return path
+
+
+def fake_topdirs(*roots: Path):
+    """A topdir_of() that treats each given folder as the root of its own filesystem."""
+    from mediasweep.core.trash import find_topdir
+
+    roots = sorted((str(r) for r in roots), key=len, reverse=True)
+
+    def topdir_of(path: str) -> str:
+        path = os.path.abspath(path)
+        for r in roots:
+            if path == r or path.startswith(r + "/"):
+                return r
+        return find_topdir(path)
+
+    return topdir_of

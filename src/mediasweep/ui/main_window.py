@@ -11,11 +11,16 @@ from PySide6.QtWidgets import (
 from .. import __version__
 from ..core.config import Config
 from ..core.drives import Drive
+from ..core.dupes.rules import LastCopyError
+from ..core.dupes.trash_runner import plan_trash, recover_interrupted
+from ..core.history import History
 from ..core.scanner import ScanControl
 from .drives_panel import DrivesPanel
 from .dupes_view import ExactDupesView
 from .fmt import human_size
-from .workers import DuplicateScanJob
+from .history_view import HistoryView
+from .trash_dialog import ConfirmTrashDialog, plural
+from .workers import DuplicateScanJob, TrashJob
 
 
 def placeholder(text: str) -> QWidget:
@@ -38,10 +43,14 @@ class MainWindow(QMainWindow):
         self.control: ScanControl | None = None
         self.job: DuplicateScanJob | None = None
         self.scanned_drives: set[str] = set()
+        self.history = History()
 
         self.drives_panel = DrivesPanel(self.config)
         self.exact = ExactDupesView()
-        self.exact.set_drives(self.drives_panel.drives)
+        self.exact.trash_requested.connect(self.trash_selected)
+        self.history_view = HistoryView(self.history)
+        self.history_view.restored.connect(
+            lambda: self.status.setText("Files restored. Scan again to see them among the duplicates."))
         self.drives_panel.drives_changed.connect(self._on_drives_changed)
 
         dup_tabs = QTabWidget()
@@ -53,7 +62,7 @@ class MainWindow(QMainWindow):
         self.tools.addTab(dup_tabs, "Duplicates")
         self.tools.addTab(placeholder("The movie & TV renamer arrives in Phase 4."), "Movies && TV")
         self.tools.addTab(placeholder("The photo & video sorter arrives in Phase 6."), "Photos && Videos")
-        self.tools.addTab(placeholder("Trash, rename and move history arrives in Phases 2–3."), "History")
+        self.tools.addTab(self.history_view, "History")
 
         split = QSplitter()
         split.addWidget(self.drives_panel)
@@ -91,6 +100,8 @@ class MainWindow(QMainWindow):
 
         about = self.menuBar().addMenu("&Help").addAction("About mediasweep")
         about.triggered.connect(self._about)
+
+        self._on_drives_changed(self.drives_panel.drives)  # also tidies up any interrupted batch
 
     # Scanning -----------------------------------------------------------------
 
@@ -166,15 +177,69 @@ class MainWindow(QMainWindow):
 
     def _on_failed(self, tb: str) -> None:
         self._set_scanning(False)
-        self.status.setText("The scan hit an unexpected error. Nothing was changed.")
-        QMessageBox.warning(self, "Scan error", tb[-3000:])
+        self.status.setText("Something went wrong. Anything that was changed is listed in History.")
+        self.history_view.reload()
+        QMessageBox.warning(self, "Unexpected error", tb[-3000:])
 
     def _on_drives_changed(self, drives: list[Drive]) -> None:
         self.exact.set_drives(drives)
+        self.history_view.set_drives(drives)
+        try:
+            if recover_interrupted(self.history, drives):
+                self.history_view.reload()
+        except Exception:  # recovery must never stop the app from starting
+            pass
         mounted = {d.uuid for d in drives}
         gone = {u for u in self.scanned_drives if u not in mounted}
         if gone:
             self.exact.mark_stale(gone)
+
+    # Trashing -----------------------------------------------------------------
+
+    def trash_selected(self) -> None:
+        r = self.exact.result
+        if not r or not self.exact.selected or (self.control and not self.scan_btn.isEnabled()):
+            return
+        drives = self.drives_panel.drives
+        try:
+            plan = plan_trash(r.groups, self.exact.selected, drives, r.stale_drives)
+        except LastCopyError as exc:
+            QMessageBox.warning(self, "Can't move to Trash", str(exc))
+            return
+        if not plan.items:
+            reasons = "\n".join(f"• {s.name}: {s.problem}" for s in plan.drives.values() if s.problem)
+            QMessageBox.warning(self, "Can't move to Trash", "None of the ticked files can be trashed.\n\n" + reasons)
+            return
+        if ConfirmTrashDialog(plan, self).exec() != ConfirmTrashDialog.Accepted:
+            self.status.setText("Nothing was moved.")
+            return
+        self.control = ScanControl()
+        job = TrashJob(plan, self.exact.selected, drives, r.stale_drives, self.control)
+        job.signals.progress.connect(
+            lambda d, t, p: self.status.setText(f"Moving to Trash: {d:,} of {t:,} · {p}"))
+        job.signals.finished.connect(self._on_trash_finished)
+        job.signals.failed.connect(self._on_failed)
+        self._trash_job = job
+        self._set_scanning(True)
+        self.exact.trash_btn.setEnabled(False)
+        self.pool.start(job)
+
+    def _on_trash_finished(self, report) -> None:
+        self._set_scanning(False)
+        self.exact.remove_paths(report.trashed_paths)
+        self.history_view.reload()
+        msg = f"Moved {plural(report.trashed, 'file')} to the Trash ({human_size(report.freed)} freed once emptied)."
+        if report.cancelled:
+            msg = "Stopped. " + msg
+        if report.skipped:
+            msg += f" {len(report.skipped)} left alone; see History."
+            QMessageBox.information(
+                self, "Some files were left alone",
+                f"{len(report.skipped)} file(s) were not moved, for safety:\n\n" + "\n".join(
+                    f"• {p}\n   {why}" for p, why in report.skipped[:15])
+                + ("\n…" if len(report.skipped) > 15 else "")
+                + f"\n\nFull log: {report.log_path}")
+        self.status.setText(msg + " Undo any time from History.")
 
     def _about(self) -> None:
         QMessageBox.about(
@@ -185,5 +250,6 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event) -> None:
         if self.control:
             self.control.cancel()
-        self.pool.waitForDone(3000)
+        self.pool.waitForDone(5000)
+        self.history.close()
         super().closeEvent(event)
