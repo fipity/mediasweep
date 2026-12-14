@@ -36,6 +36,8 @@ src/mediasweep/
     dupes/exact.py       size -> quick -> full grouping; hard links collapsed per (dev, inode)
     dupes/rules.py       keep rules (best = DupFile.quality), apply_rule (skips groups with auto_ok False),
                          validate_selection / can_select (last-copy guard)
+                         (versions groups: plan_trash adds the trashed video's companion_subtitles as
+                         TrashItem(with_video=...); run_trash skips them unless that video was trashed)
     dupes/similar.py     fingerprint (Pillow: dHash 9x8 + 3x3 colour layout, EXIF rotation; too plain -> None),
                          similar_pairs (numpy blocks: hamming <= threshold AND aspect AND colour), find_similar
                          (cache.phash table, union-find groups, kind="similar")
@@ -67,6 +69,9 @@ src/mediasweep/
                          near-equal candidates); SURE=75 -> ticked
     media/extras.py      subtitles (find_subtitles: next to / Subs/ / Subs/<stem>/; tags_from -> lang/forced/sdh;
                          name_subtitles -> Stem[.N].lang[.forced][.sdh].ext), is_junk, release_folders
+    media/thumbs.py      thumbnails Qt can't make: video frame (ffmpeg), RAW embedded preview (exiftool),
+                         HEIC (pillow-heif if installed); cache/thumbs keyed by path+size+mtime (empty file =
+                         failed); probe() = ffprobe width/height/duration (versions.probe prefers it)
     media/renamer.py     find_videos, lookup (one search per show), build_plan (into the file's own drive's
                          library root; FileMove.blockers for tool-level problems; subtitle rows info.subtitle_of;
                          junk rows action="trash" info.release_dir; plan.cleanup_dirs), prepare_apply (drop
@@ -103,6 +108,8 @@ src/mediasweep/
                          Rename/Merge/Split here/Reset) + Files|Map tabs, sliders re-split live, PlacesDialog, Sort
     map_view.py          QGraphicsView map: offline lat/lon grid by default; OSM tiles only after a Yes
                          (config.map_tiles_online), z/x/y only, 2 at a time, cached in cache/tiles
+    thumb_loader.py      ThumbLoader (2 threads): pixmap(path, size) -> cached or None + ready(path) later;
+                         used by the Photos list (PreviewModel.update_rows) and the Duplicates preview pane
     workers.py           QRunnable wrappers; signals carry results back to the UI thread
   resources/mediasweep.svg  app icon (package data; window icon and .deb icon)
 packaging/               build-deb.sh [--check]: wheels for app + deps -> /opt/mediasweep/wheels, postinst builds
@@ -196,4 +203,6 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - **Phase 8 done**: .deb (103 MB, offline venv on install, checked with --check), icon + desktop entry, demo
   folder builder, screenshots from it. 189 tests + 6 fs. v1 complete.
 - **Public since 2026-12-14** (owner approved after the secret/personal-data scan of files and full history:
-  nothing found). Keep it that way: no secrets, personal paths or real GPS in commits. Later list: video thumbnails (ffmpeg), "prefer island/park names", HEIC via pillow-heif.
+  nothing found). Keep it that way: no secrets, personal paths or real GPS in commits. Later list: "prefer island/park names", bundle pillow-heif for HEIC.
+- **After v1**: video/RAW thumbnails (ffmpeg, exiftool preview) in the Photos list and Duplicates pane, ffprobe
+  for version quality, subtitles trashed/restored with a lower-quality movie. 196 tests + 6 fs.

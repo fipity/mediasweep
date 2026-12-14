@@ -197,7 +197,7 @@ def build_sort_plan(events: list[Event], library: str, drives: list[Drive]) -> P
                     fm.blockers = [f"Exact copy of {os.path.basename(it.duplicate_of)} ({where})"]
                 fm.info = {"item": it, "event": ev, "folder": rel, "role": mem.role,
                            "details": _details(it, mem.role),
-                           "main_src": it.path, "thumb": mem.path if mem.role == "main" else None,
+                           "main_src": it.path, "thumb": mem.path if mem.role != "sidecar" else None,
                            "unsure": it.source == MTIME}
                 fm.checked = it.source != MTIME and not fm.blockers
                 plan.moves.append(fm)

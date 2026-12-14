@@ -30,6 +30,7 @@ class TrashItem:
     file: DupFile
     paths: list[str]   # the file plus any hard links to the same data found by the scan
     freed: int         # 0 when other hard links outside the selection keep the data alive
+    with_video: str | None = None  # a subtitle: only trashed if this video was
 
     @property
     def drive_uuid(self) -> str:
@@ -118,7 +119,35 @@ def plan_trash(groups: list[DupGroup], selected: set[str], drives: list[Drive],
             summ.files += len(item.paths)
             summ.freed += item.freed
             plan.items.append(item)
+            if g.kind == "versions":  # the lower-quality movie's own subtitles go with it
+                for sub in _subtitle_items(g, f, by_uuid.get(uuid)):
+                    summ.files += 1
+                    summ.freed += sub.freed
+                    plan.items.append(sub)
     return plan
+
+
+def _subtitle_items(g: DupGroup, video: DupFile, drive: Drive | None) -> list[TrashItem]:
+    from ..scanner import FileEntry
+    from .versions import companion_subtitles
+
+    if drive is None:
+        return []
+    kept = {f.path for f in g.files if f is not video}
+    out = []
+    for p in companion_subtitles(video.path):
+        if p in kept:
+            continue
+        try:
+            st = os.lstat(p)
+        except OSError:
+            continue
+        if not stat.S_ISREG(st.st_mode):
+            continue
+        e = FileEntry(video.entry.drive_uuid, os.path.relpath(p, drive.mountpoint), p, st.st_size,
+                      st.st_mtime_ns, st.st_dev, st.st_ino, st.st_nlink)
+        out.append(TrashItem(g, DupFile(e), [p], st.st_size if st.st_nlink <= 1 else 0, with_video=video.path))
+    return out
 
 
 def run_trash(plan: TrashPlan, selected: set[str], drives: list[Drive], history: History,
@@ -156,6 +185,9 @@ def run_trash(plan: TrashPlan, selected: set[str], drives: list[Drive], history:
                     record(p, SKIPPED, reason)
                     report.skipped.append((p, reason))
 
+            if item.with_video and item.with_video not in done_paths:
+                skip("Its video wasn't moved to the Trash")
+                continue
             # Re-check the guard against what has actually been trashed so far.
             try:
                 validate_selection(g, selected, stale)

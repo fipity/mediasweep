@@ -263,7 +263,7 @@ class MainWindow(QMainWindow):
         warn = "" if view.kind == "exact" else (
             "These files are <b>not identical copies</b> of the ones you keep"
             + (": they are similar photos." if view.kind == "similar" else ": they are other versions of the same "
-               "movie or episode (subtitles next to them stay where they are).")
+               "movie or episode. Subtitles that belong to them go to the Trash with them.")
             + " Make sure you looked at them.")
         if ConfirmTrashDialog(plan, self, warn).exec() != ConfirmTrashDialog.Accepted:
             self.status.setText("Nothing was moved.")

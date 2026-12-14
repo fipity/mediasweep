@@ -20,8 +20,10 @@ from ..core.photos import sorter
 from ..core.photos.events import EventEdits, Home, split_events
 from ..core.plan import FileMove, Plan
 from ..core.scanner import ScanControl
+from ..core.media import thumbs
 from .map_view import MapView
 from .preview_table import PreviewTable
+from .thumb_loader import loader
 from .workers import ApplyJob, PhotoScanJob, PlacesDownloadJob
 
 _thumbs: dict[str, QPixmap | None] = {}
@@ -30,8 +32,11 @@ _QT_READABLE = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".tif", ".tiff", ".bmp
 
 def thumbnail(m: FileMove) -> QPixmap | None:
     path = m.info.get("thumb")
-    if not path or os.path.splitext(path)[1].lower() not in _QT_READABLE:
+    if not path:
         return None
+    if os.path.splitext(path)[1].lower() not in _QT_READABLE:
+        # videos, RAW, HEIC: made in the background; the row repaints when it's ready
+        return loader().pixmap(path, QSize(72, 48)) if thumbs.needs_helper(path) else None
     if path not in _thumbs:
         r = QImageReader(path)
         r.setAutoTransform(True)
@@ -221,6 +226,7 @@ class PhotosView(QWidget):
 
         self.preview = PreviewTable(details=details, apply_label="Sort", thumbnail=thumbnail, row_height=52)
         self.preview.apply_requested.connect(self.apply)
+        loader().ready.connect(self._thumb_ready)
         self.map = MapView(config)
         self.map.event_clicked.connect(self._map_clicked)
         self.tabs = QTabWidget()
@@ -435,6 +441,10 @@ class PhotosView(QWidget):
         else:
             ev = self._events[int(g)]
             self.map.select(int(g), [(i.lat, i.lon) for i in ev.items if i.gps_ok])
+
+    def _thumb_ready(self, path: str) -> None:
+        if self.preview.model is not None:
+            self.preview.model.update_rows(lambda m: m.info.get("thumb") == path)
 
     def _map_clicked(self, eid: int) -> None:
         for n in range(self.events.topLevelItemCount()):

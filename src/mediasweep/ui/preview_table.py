@@ -110,6 +110,12 @@ class PreviewModel(QAbstractTableModel):
         self.beginResetModel()
         self.endResetModel()
 
+    def update_rows(self, match: Callable[[FileMove], bool]) -> None:
+        """Repaint the rows `match` picks (e.g. a thumbnail just arrived), keeping selection and scroll."""
+        for r, m in enumerate(self.plan.moves):
+            if match(m):
+                self.dataChanged.emit(self.index(r, 0), self.index(r, self.columnCount() - 1))
+
 
 class _Filter(QSortFilterProxyModel):
     def __init__(self):

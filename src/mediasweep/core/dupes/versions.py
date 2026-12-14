@@ -3,7 +3,7 @@
 Videos are grouped by what the name says they are (movie title + year [+ part], or
 show + season + episode), never by content. Quality comes from the name (resolution,
 source) and, when exiftool is installed, from the file itself (picture height,
-length). Read-only.
+length, via ffprobe or exiftool). Read-only.
 
 Safety: a group is left for the user to decide (never auto-ticked) when the versions
 look like different cuts (the names mention different editions, or their lengths
@@ -58,7 +58,11 @@ def _name_quality(path: str) -> dict:
 
 
 def probe(paths: list[str]) -> dict[str, dict]:
-    """Picture height and length from the file itself, via exiftool (read-only). {} without exiftool."""
+    """Picture height and length from the file itself (read-only): ffprobe if installed, else exiftool."""
+    if shutil.which("ffprobe"):
+        from ..media.thumbs import probe as ffprobe
+
+        return {p: info for p in paths if (info := ffprobe(p))}
     exe = shutil.which("exiftool")
     if not exe or not paths:
         return {}
@@ -75,6 +79,31 @@ def probe(paths: list[str]) -> dict[str, dict]:
         out[row.get("SourceFile", "")] = {"height": int(h) if isinstance(h, (int, float)) else 0,
                                           "duration": float(dur) if isinstance(dur, (int, float)) else 0.0}
     return out
+
+
+def companion_subtitles(video: str) -> list[str]:
+    """Subtitles that clearly belong to this video (named after it, or it's the only video in its
+    folder), next to it or in a Subs/ folder. Read-only: only lists folders, never follows links."""
+    from ..media.extras import SUB_DIRS, find_subtitles
+
+    d = os.path.dirname(video)
+    files_by_dir: dict[str, list[str]] = {}
+
+    def add(folder: str, depth: int) -> None:
+        try:
+            entries = list(os.scandir(folder))
+        except OSError:
+            return
+        files_by_dir[folder] = [e.path for e in entries if e.is_file(follow_symlinks=False)]
+        for e in entries:
+            if e.is_dir(follow_symlinks=False) and (depth > 0 or e.name.lower() in SUB_DIRS) and depth < 2:
+                add(e.path, depth + 1)
+
+    add(d, 0)
+    videos = [f for f in files_by_dir.get(d, []) if is_video(f)]
+    if video not in videos:
+        return []
+    return [s.path for s in find_subtitles(videos, files_by_dir).get(video, [])]
 
 
 def _key(path: str):

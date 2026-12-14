@@ -13,9 +13,11 @@ from PySide6.QtWidgets import (
 )
 
 from ..core.drives import Drive
+from ..core.media import thumbs
 from ..core.dupes.exact import DupFile, DupGroup, DupResult
 from ..core.dupes.rules import KEEP_RULES, apply_rule, can_select
 from .fmt import human_size, human_time
+from .thumb_loader import loader
 
 
 def plural_word(n: int, word: str) -> str:
@@ -46,10 +48,17 @@ class PreviewPane(QWidget):
         lay.addWidget(self.info)
         lay.addLayout(btns)
         self.path: str | None = None
+        self._last: tuple | None = None
+        loader().ready.connect(self._thumb_ready)
         self.show_file(None, "")
+
+    def _thumb_ready(self, path: str) -> None:
+        if self._last and self._last[0] is not None and self._last[0].path == path:
+            self.show_file(*self._last)
 
     def show_file(self, f: DupFile | None, drive_name: str, stale: bool = False) -> None:
         self.path = f.path if f else None
+        self._last = (f, drive_name, stale)
         self.open_file.setEnabled(bool(f) and not stale)
         self.open_dir.setEnabled(bool(f) and not stale)
         if not f:
@@ -72,9 +81,16 @@ class PreviewPane(QWidget):
                 dims = ""
         else:
             dims = ""
+            if not stale and thumbs.needs_helper(f.path):
+                pix = loader().pixmap(f.path, QSize(320, 240)) or QPixmap()
         if pix.isNull():
             self.image.setPixmap(QPixmap())
-            self.image.setText("No preview" if not stale else "Drive not connected")
+            if stale:
+                self.image.setText("Drive not connected")
+            elif thumbs.needs_helper(f.path) and loader().pending(f.path):
+                self.image.setText("Making a preview…")
+            else:
+                self.image.setText("No preview")
         else:
             self.image.setPixmap(pix)
         lines = [

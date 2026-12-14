@@ -56,7 +56,11 @@ All screenshots use the made-up demo folder (see *Try it with demo files*).
 - Wasted space per group and in total; "keep one" rules (newest, oldest,
   shortest path, copy on a chosen drive) with manual overrides. You can never
   tick every copy in a group.
-- Image thumbnails, file details, **Open file** and **Open folder**.
+- Thumbnails, file details, **Open file** and **Open folder**. Videos get a frame from `ffmpeg` and
+  RAW photos show the preview the camera stored in them (made in the background, cached in
+  `~/.cache/mediasweep/thumbs`; the files themselves are only read).
+- When a lower-quality version of a movie goes to the Trash, its own subtitles go with it (and come
+  back with it on undo). Subtitles of the copy you keep are never touched.
 - **Move to Trash**, never permanent deletion, following the freedesktop.org
   Trash spec. Files on USB/external drives go to that drive's own hidden
   `.Trash-1000` folder, so nothing is copied onto the laptop. If a drive has no
