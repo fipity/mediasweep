@@ -64,6 +64,10 @@ def test_find_subtitles():
 def test_junk_rules():
     assert is_junk("/r/RARBG.txt", 10, False) and is_junk("/r/x.nfo", 10, False) and is_junk("/r/Thumbs.db", 1, False)
     assert not is_junk("/r/cover.jpg", 10, False) and not is_junk("/r/movie.mkv", 10, False)
+    for mine in ("readme.txt", "notes.txt", "Episode guide.html", "Contents.txt"):
+        assert not is_junk(f"/r/{mine}", 10, False)
+    for ad in ("Torrent Downloaded From ExtraTorrent.cc.txt", "WWW.YTS.MX.txt", "Downloaded from YIFY.html"):
+        assert is_junk(f"/r/{ad}", 10, False)
     assert is_junk("/r/sample.mkv", 10, True) and not is_junk("/r/sample.mkv", 2 * 1024**3, True)
 
 
@@ -90,6 +94,9 @@ def library(tmp_path):
     write(mixed / "The.Office.US.S02E01E02.HDTV.mkv", "office")
     write(mixed / "VID_20240101_101010.mp4", "my video")
     write(mixed / "readme.txt", "mine")
+    solo = dl / "Office.Only"  # a release-looking folder with the owner's own note in it
+    write(solo / "The.Office.US.S02E03.HDTV.mkv", "office3")
+    write(solo / "readme.txt", "my note")
     write(dl / "notes.txt", "mine too")
     cfg = Config(library_roots={"DISK-1": "Library"}, clean_junk=True)
     return d, root, cfg
@@ -124,7 +131,7 @@ def test_subtitles_junk_and_empty_folders_apply_and_undo(library, tmdb, tmp_path
                     "The.Matrix.1999.1080p.BluRay.x264-GRP/Sample/the.matrix.sample.mkv",
                     "The.Matrix.1999.1080p.BluRay.x264-GRP/The.Matrix.1999.1080p.BluRay.x264-GRP.nfo"]
     # Never junk outside a release folder, never the scan root or a folder with personal videos
-    assert "Mixed/readme.txt" not in rows and "notes.txt" not in rows
+    assert "Mixed/readme.txt" not in rows and "notes.txt" not in rows and "Office.Only/readme.txt" not in rows
     assert not any("Mixed" in c for c in plan.cleanup_dirs)
     assert str(root / "Downloads") not in plan.cleanup_dirs
 
@@ -138,6 +145,7 @@ def test_subtitles_junk_and_empty_folders_apply_and_undo(library, tmdb, tmp_path
     assert not (root / "Downloads" / "Breaking.Bad.S01.720p" / "Subs").exists()
     assert (root / f"{movie}.fr.srt").read_text() == "fr"
     assert (root / "Downloads" / "Mixed" / "readme.txt").exists()
+    assert (root / "Downloads" / "Office.Only" / "readme.txt").read_text() == "my note"
     assert (root / ".Trash-1000" / "files" / "RARBG.txt").exists()  # the drive's own Trash
 
     undo = undo_batch(h, rep.batch_id, [d], trasher=trasher)

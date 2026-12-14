@@ -9,8 +9,8 @@ They are renamed  <new video name>[.N].<lang>[.forced][.sdh].<ext>  (Plex/Jellyf
 .idx/.sub pairs keep matching names.
 
 Junk (only with the opt-in clean-up, and only inside a "release folder": a folder that
-holds one movie or one show's episodes and nothing else of value): .nfo, .txt, .url,
-.exe, .sfv, ... and sample clips. It goes to the drive's Trash, never deleted.
+holds one movie or one show's episodes and nothing else of value): .nfo, .url, .exe,
+.sfv, ..., tracker adverts like RARBG.txt (never other .txt/.html), and sample clips. It goes to the drive's Trash, never deleted.
 """
 
 from __future__ import annotations
@@ -23,8 +23,10 @@ SUB_EXTS = {".srt", ".ass", ".ssa", ".vtt", ".sub", ".idx", ".sup", ".smi"}
 SUB_DIRS = {"subs", "subtitles", "sub", "subtitle"}
 SAMPLE_DIRS = {"sample", "samples"}
 
-JUNK_EXTS = {".nfo", ".txt", ".url", ".website", ".lnk", ".exe", ".sfv", ".md5", ".nzb", ".par2", ".srr",
-             ".diz", ".htm", ".html"}
+JUNK_EXTS = {".nfo", ".url", ".website", ".lnk", ".exe", ".sfv", ".md5", ".nzb", ".par2", ".srr", ".diz"}
+# .txt/.html could be your own notes: junk only when the name is a known release/tracker advert.
+AD_EXTS = {".txt", ".htm", ".html"}
+_AD_NAME = re.compile(r"rarbg|yify|yts|eztv|ettv|torrent|downloaded[ ._-]*from|www\.|\.(com|org|net|to|se)\b", re.I)
 JUNK_NAMES = {"thumbs.db", "desktop.ini", ".ds_store"}
 SAMPLE_MAX = 300 * 1024 * 1024  # a "sample" bigger than this is probably not one
 
@@ -172,7 +174,10 @@ def is_junk(path: str, size: int, is_sample_video: bool) -> bool:
         return True
     if is_sample_video:
         return size <= SAMPLE_MAX
-    return os.path.splitext(name)[1] in JUNK_EXTS
+    ext = os.path.splitext(name)[1]
+    if ext in AD_EXTS:
+        return bool(_AD_NAME.search(name))
+    return ext in JUNK_EXTS
 
 
 def release_folders(moving_videos: list[str], all_videos_by_dir: dict[str, list[str]],

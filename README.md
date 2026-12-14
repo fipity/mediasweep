@@ -111,7 +111,8 @@ Scans only ever read files.
 - **Folders left empty** after a move (the old release folder, its `Subs/` and
   `Sample/`) are removed. Only completely empty folders, never your scan
   folder, home, Downloads, Videos or a drive's root. Undo puts them back.
-- **Junk clean-up (off by default)**: `.nfo`, `.txt`, `.url`, `.exe`, `.sfv`,
+- **Junk clean-up (off by default)**: `.nfo`, `.url`, `.exe`, `.sfv`, tracker adverts
+  like `RARBG.txt` (never other `.txt` files),
   `Thumbs.db` and sample clips go to the drive's Trash, but only inside a
   folder that holds nothing but the movie or show being moved, and only if that
   video is being moved too. Your own notes elsewhere are never touched.
