@@ -42,6 +42,19 @@ class FindResult:
     stale_drives: set[str] = field(default_factory=set)
 
 
+# Folders that hold app data or code, never a movie library.
+_SKIP_DIRS = {"node_modules", "site-packages", "dist-packages", "__pycache__", "venv"}
+
+
+def skip_for_renamer(path: str) -> bool:
+    """Hidden folders (~/.claude, ~/.local, ...), ~/snap app data and code dependency folders."""
+    parts = path.split("/")[:-1]
+    if any(p.startswith(".") or p in _SKIP_DIRS for p in parts if p):
+        return True
+    home = os.path.expanduser("~").rstrip("/")
+    return path.startswith(home + "/snap/")
+
+
 def find_videos(roots: list[str], drives: list[Drive], excludes: list[str] = (),
                 control: ScanControl | None = None,
                 progress: Callable[[Progress], None] | None = None) -> FindResult:
@@ -49,7 +62,7 @@ def find_videos(roots: list[str], drives: list[Drive], excludes: list[str] = (),
     by_uuid = {d.uuid: d for d in drives}
     out = FindResult(stale_drives=set(res.stale_drives))
     for e in res.entries:
-        if not is_video(e.path):
+        if skip_for_renamer(e.path) or not is_video(e.path):
             continue
         g = parse(e.relpath)
         if g.kind == "personal":

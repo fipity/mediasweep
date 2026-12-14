@@ -49,6 +49,20 @@ def details(m: FileMove) -> str:
     return text
 
 
+def source_folders(moves: list[FileMove]) -> list[tuple[str, int]]:
+    """Where the files come from: their folder, with ~ for home, most files first."""
+    from collections import Counter
+
+    home = os.path.expanduser("~")
+    count = Counter()
+    for m in moves:
+        folder = os.path.dirname(m.src)
+        if folder == home or folder.startswith(home + "/"):
+            folder = "~" + folder[len(home):]
+        count[folder] += 1
+    return sorted(count.items(), key=lambda kv: (-kv[1], kv[0]))
+
+
 class MatchDialog(QDialog):
     """Search TMDB and pick the right movie or show."""
 
@@ -283,9 +297,17 @@ class RenamerView(QWidget):
         self.status.setText(f"Updated {len(rows)} row{'s' if len(rows) != 1 else ''}.")
 
     def apply(self, plan: Plan) -> None:
-        n = len(plan.active())
-        if QMessageBox.question(self, "Rename & move", f"Rename and move {n} file{'s' if n != 1 else ''} now?\n\n"
-                                "You can undo the whole batch from History.") != QMessageBox.Yes:
+        active = plan.active()
+        n = len(active)
+        folders = source_folders(active)
+        lines = "\n".join(f"   {count:>4}  {folder}" for folder, count in folders[:8])
+        if len(folders) > 8:
+            lines += f"\n   … and {len(folders) - 8} more folders"
+        if QMessageBox.question(
+                self, "Rename & move",
+                f"Rename and move {n} file{'s' if n != 1 else ''} now?\n\nFrom:\n{lines}\n\n"
+                "Check these are your video folders. You can undo the whole batch from History.",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
             return
         self.control = ScanControl()
         job = ApplyJob(plan, self.control)

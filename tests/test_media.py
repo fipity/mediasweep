@@ -50,7 +50,8 @@ def test_parse_extras():
     assert parse("Mission Impossible - Fallout (2018).mp4").search_titles[0] == "Mission Impossible Fallout"
     for name in ["Moving.Art.mkv", "Videodrome.1983.mkv", "Dune.2021.mkv"]:
         assert not is_personal_video(name)
-    for name in ["PXL_20240101_120000123.mp4", "GOPR0012.MP4", "IMG_1234.MOV", "00012.MTS"]:
+    for name in ["PXL_20240101_120000123.mp4", "GOPR0012.MP4", "IMG_1234.MOV", "00012.MTS",
+                 "Screencast From 2026-11-26 08-10-04.webm"]:
         assert is_personal_video(name)
 
 
@@ -210,3 +211,34 @@ def test_rematch_whole_show(library, tmdb):
     renamer.rematch(plan, unknown, MediaMatch("movie", "Totally Unknown Thing", 2001, tmdb_id=99), tmdb, [d], cfg)
     assert plan.moves[unknown].ok and plan.moves[unknown].dst_rel.endswith(
         "Totally Unknown Thing (2001)/Totally Unknown Thing (2001).mkv")
+
+
+# --- regressions from the first real run (2026-12-14) ---------------------------
+
+def test_typescript_is_not_video(tmp_path):
+    from mediasweep.core.media.parse import is_video
+    code = write(tmp_path / "src" / "network.ts", "export const network = 1;\n" * 40)
+    assert not is_video(str(code))
+    stream = tmp_path / "rec.ts"
+    stream.write_bytes(b"".join(b"\x47" + b"\x00" * 187 for _ in range(4)))
+    assert is_video(str(stream))
+    m2ts = tmp_path / "00001.m2ts"
+    m2ts.write_bytes(b"".join(b"\x00\x00\x00\x00\x47" + b"\x00" * 187 for _ in range(4)))
+    assert is_video(str(m2ts))
+    assert not is_video(str(write(tmp_path / "x.mts", "nope")))
+
+
+def test_renamer_skips_hidden_app_and_code_folders(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    d = make_drive(tmp_path, "HOME-1")
+    write(tmp_path / ".claude" / "plugins" / "The.Matrix.1999.mkv", "x")
+    write(tmp_path / "snap" / "app" / "common" / "Dune.2021.mkv", "x")
+    write(tmp_path / "proj" / "node_modules" / "pkg" / "Alien.1979.mp4", "x")
+    write(tmp_path / "Videos" / "Heat.1995.mkv", "x")
+    found = renamer.find_videos([str(tmp_path)], [d])
+    assert [i.path.split("/")[-1] for i in found.items] == ["Heat.1995.mkv"]
+
+
+def test_movie_without_year_is_never_ticked(tmdb):
+    m = find_movie(tmdb, parse("src/lessons/The.Matrix.mkv"))
+    assert m[0].tmdb_id == 603 and m[0].confidence < 75

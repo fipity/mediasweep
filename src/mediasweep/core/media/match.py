@@ -60,7 +60,13 @@ def find_movie(tmdb: TMDB, guess: MediaGuess) -> list[MediaMatch]:
     for q in guess.search_titles:
         for r in tmdb.search_movie(q, guess.year) or (tmdb.search_movie(q) if guess.year else []):
             results.setdefault(r["id"], r)
-    return _rank(list(results.values()), guess, "movie")[:10]
+    ranked = _rank(list(results.values()), guess, "movie")[:10]
+    if not guess.year:
+        # Without a year in the name, a one-word title ("Uplift", "Network") matches far too
+        # easily. Show the best guess, but never tick it by default.
+        for m in ranked:
+            m.confidence = min(m.confidence, SURE - 1)
+    return ranked
 
 
 def find_show(tmdb: TMDB, guess: MediaGuess) -> list[MediaMatch]:

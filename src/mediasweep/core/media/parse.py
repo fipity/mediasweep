@@ -19,7 +19,7 @@ VIDEO_EXTS = {
 _PERSONAL = re.compile(
     r"""^(
         (VID|PXL|IMG|MVI|MOV|DSC|DSCF|DJI|GOPR|GH\d\d|GX\d\d|MAH|CIMG|MVIMG|VideoCapture)[-_ ]?\d.*
-      | (Screen[-_ ]?Recording|Screenrecorder|signal|WhatsApp[ _]Video)\b.*
+      | (Screen[-_ ]?Recording|Screencast|Screenrecorder|signal|WhatsApp[ _]Video)\b.*
       | P\d{7}\.\w+                 # Panasonic P1000123.MP4
       | C\d{4}\.(mp4|mxf)            # Sony C0001.MP4
       | \d{8}[-_ ]\d{6}.*            # 20241225_101010.mp4
@@ -52,8 +52,29 @@ class MediaGuess:
         return [t for t in out if t]
 
 
+# Extensions other files also use: ".ts" is TypeScript source far more often than an
+# MPEG transport stream. These count as video only if the content says so.
+# (offset of the first 0x47 sync byte, packet size)
+_SNIFF = {".ts": (0, 188), ".m2ts": (4, 192), ".mts": (4, 192)}
+
+
 def is_video(path: str) -> bool:
-    return os.path.splitext(path)[1].lower() in VIDEO_EXTS
+    ext = os.path.splitext(path)[1].lower()
+    if ext not in VIDEO_EXTS:
+        return False
+    if ext in _SNIFF:
+        return _looks_like_transport_stream(path, *_SNIFF[ext])
+    return True
+
+
+def _looks_like_transport_stream(path: str, first: int, size: int) -> bool:
+    """Read-only check for MPEG-TS sync bytes in the first three packets."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(first + 2 * size + 1)
+    except OSError:
+        return False
+    return len(head) > first + 2 * size and all(head[first + k * size] == 0x47 for k in range(3))
 
 
 def is_personal_video(name: str) -> bool:
