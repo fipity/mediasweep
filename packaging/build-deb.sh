@@ -81,6 +81,6 @@ w = MainWindow()
 w.show()
 QTimer.singleShot(500, app.quit)
 app.exec()
-print(f"Offline install OK: mediasweep {mediasweep.__version__} starts ({w.tools.count()} tabs)")
+print(f"Offline install OK: mediasweep {mediasweep.__version__} starts ({w.stack.count()} pages)")
 PYEOF
 fi
