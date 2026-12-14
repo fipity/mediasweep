@@ -209,6 +209,11 @@ All screenshots use the made-up demo folder (see *Try it with demo files*).
   taken; when a second place has a fair share too (at least 2 photos and a
   fifth of them), both are used in the order you visited them, e.g.
   `2025-04-12 Sintra & Cascais`.
+- **Your own area names** (Settings › Area names): names are suburb or town
+  level. To get an island, park or region name instead, make an area (e.g.
+  "Sintra hills") and add the places that belong to it from the offline place
+  list. Photos taken in any of them get the area's name, so a trip across those
+  places becomes one event with one name.
 - **Fix the grouping by hand**: rename an event (double-click it), select two
   or more events and **Merge**, or pick a photo and **Split here**. Your edits
   stick when you move the sliders.
@@ -238,8 +243,8 @@ be put back from History.
 ## Install (Ubuntu .deb)
 
 ```bash
-packaging/build-deb.sh            # makes dist/mediasweep_0.3.6_amd64.deb (needs internet for PyPI)
-sudo apt install ./dist/mediasweep_0.3.6_amd64.deb
+packaging/build-deb.sh            # makes dist/mediasweep_0.3.7_amd64.deb (needs internet for PyPI)
+sudo apt install ./dist/mediasweep_0.3.7_amd64.deb
 ```
 
 The package installs to `/opt/mediasweep` with its own Python environment

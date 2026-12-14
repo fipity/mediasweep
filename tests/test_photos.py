@@ -344,3 +344,46 @@ def test_three_places_name_the_two_biggest_and_rename_still_wins():
 def test_no_located_photo_falls_back_to_nothing():
     items = [_item("2024-01-05T09:00:00"), _item("2024-01-05T10:00:00")]
     assert split_events(items, 6, 5, place_of=_towns)[0].place == ""
+
+
+# Made-up "island": Fakeham and Testville, with a second, far-away Testville elsewhere.
+ISLE = [{"name": "Fake Isle", "places": [{"name": "Fakeham", "lat": TRIP[0], "lon": 151.49},
+                                          {"name": "Testville", "lat": TRIP_B[0], "lon": 151.53}]}]
+
+
+def test_area_names_replace_member_places_only_nearby():
+    from mediasweep.core.photos.places import with_area_names
+
+    named = with_area_names(_towns, ISLE)
+    assert named(*TRIP) == "Fake Isle" and named(*TRIP_B) == "Fake Isle"
+    assert named(-41.6, 151.5) == "Mockford"                          # not in the area
+    far = with_area_names(lambda la, lo: "Testville", ISLE)
+    assert far(-30.0, 140.0) == "Testville"                            # same name, 1,500 km away: not the one picked
+    assert with_area_names(_towns, []) is _towns and with_area_names(None, ISLE) is None
+
+
+def test_area_name_makes_two_places_one_and_joins_trip_days():
+    from mediasweep.core.photos.places import with_area_names
+
+    day1 = [_item(f"2024-01-05T{h:02d}:00:00", TRIP_B, name=f"b{h}") for h in (9, 10)]
+    day1 += [_item(f"2024-01-05T{h:02d}:00:00", TRIP, name=f"a{h}") for h in (11, 12, 13)]
+    assert split_events(day1, 6, 5, place_of=_towns)[0].place == "Testville & Fakeham"
+    (e,) = split_events(day1, 6, 5, place_of=with_area_names(_towns, ISLE))
+    assert e.place == "Fake Isle" and e.folder == "2024-01-05 Fake Isle"
+
+    # away from home: a day in Fakeham then a day 4 km+ away in Testville join as one trip (same area name)
+    trip = [_item("2024-01-05T10:00:00", (-41.0, 151.47), name="d1"),
+            _item("2024-01-06T10:00:00", (-41.0, 151.55), name="d2")]
+    home = Home(*HOME, radius_km=10)
+    assert len(split_events(trip, 6, 3, home=home, place_of=_towns)) == 2
+    joined = split_events(trip, 6, 3, home=home, place_of=with_area_names(_towns, ISLE))
+    assert [(e.place, e.days) for e in joined] == [("Fake Isle", 2)]
+
+
+def test_area_names_saved_in_config():
+    from mediasweep.core.config import Config
+
+    cfg = Config()
+    cfg.area_names = ISLE
+    cfg.save()
+    assert Config.load().area_names == ISLE

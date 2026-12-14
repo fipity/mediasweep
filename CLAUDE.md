@@ -100,7 +100,9 @@ src/mediasweep/
                          "A & B" in visiting order when B has >= SECOND_MIN 2 and SECOND_SHARE 20 %);
                          EventEdits (names/breaks/joins keyed by item path, so renames/merges/splits survive sliders)
     photos/places.py     offline geocoder: places.db (ABS SAL polygons in R-tree + GeoNames cities500 grid);
-                         import_abs_sal (pyshp), import_geonames, name_for, search; download() plain GET
+                         import_abs_sal (pyshp), import_geonames, name_for, search; download() plain GET;
+                         with_area_names(place_of, config.area_names): member place name AND within 50 km of
+                         the picked one -> area name (user's islands/parks/regions)
     photos/sorter.py     find_media (skips hidden/snap/code projects/library; videos only if camera-like),
                          mark_duplicates (exact copies of the library or earlier batch items -> blockers),
                          build_sort_plan (Year/YYYY-MM-DD Place/stamp[_NN].ext, group = event index,
@@ -130,7 +132,8 @@ src/mediasweep/
                          (download_for_apply then apply_plan)
     renamer_view.py      Movies & TV tab (RenamerJob -> PreviewTable with poster thumbnails), MatchDialog
     settings_dialog.py   File > Settings: TMDB key (+Test), language, library folder per drive, folder names,
-                         Photos tab: home area (offline place search or lat,lon) + radius
+                         Photos tab: home area (offline place search or lat,lon) + radius, Area names tab
+    area_names.py        AreaNamesEditor (list, Add/Edit/Remove) + AreaDialog (name + places via Places.search)
     photos_view.py       Photos & Videos tab: PhotoScanJob (+ duplicate check), event list (one row per event;
                          Rename/Merge/Split here/Reset) + Files|Map tabs, sliders re-split live, PlacesDialog, Sort
     map_view.py          QGraphicsView map: offline lat/lon grid by default; OSM tiles only after a Yes
@@ -196,7 +199,8 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
   the same place join across overnight gaps (≤ 36 h); at home each day stays separate.
   Without a home area set, no joining.
 - Place names are suburb/town level (e.g. "Sintra", not the park around it); user
-  can rename in the preview. "Prefer island/park names" is on the Later list.
+  can rename in the preview. Island/park names: the owner chose their own area names (Settings › Area
+  names, 2026-12-14) over downloading park/island data.
 - Packaging: .deb installing to /opt/mediasweep with its own venv, depends on
   libimage-exiftool-perl; ffmpeg recommended.
 - Phase 6 is split into 6a (dates, pairing, events, places, sliders) and 6b
@@ -235,7 +239,7 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - **Phase 8 done**: .deb (103 MB, offline venv on install, checked with --check), icon + desktop entry, demo
   folder builder, screenshots from it. 189 tests + 6 fs. v1 complete.
 - **Public since 2026-12-14** (owner approved after the secret/personal-data scan of files and full history:
-  nothing found). Keep it that way: no secrets, personal paths or real GPS in commits. Later list: "prefer island/park names".
+  nothing found). Keep it that way: no secrets, personal paths or real GPS in commits.
 - **After v1**: video/RAW thumbnails (ffmpeg, exiftool preview) in the Photos list and Duplicates pane, ffprobe
   for version quality, subtitles trashed/restored with a lower-quality movie. 196 tests + 6 fs.
 - **Add subtitles (0.2.0)**: OpenSubtitles.com + own sidecars embedded into the video (remux op, undoable),
@@ -251,3 +255,5 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
   second place has a fair share. 236 tests + 6 fs.
 - **HEIC bundled (0.3.6)**: pillow-heif is a required dependency (in the .deb; licences of its bundled libheif,
   libde265 LGPLv3 and x265 GPLv2+ in debian/copyright). Compare opens HEIC at full size. 239 tests + 6 fs.
+- **Area names (0.3.7)**: Settings › Area names groups places under your own name (island, park, region);
+  config.area_names. 243 tests + 6 fs.

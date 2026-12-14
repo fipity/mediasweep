@@ -63,6 +63,9 @@ class Config:
     event_gap_hours: float = 6.0
     event_distance_km: float = 5.0
     home_area: dict = field(default_factory=dict)  # {"name", "lat", "lon", "radius_km"}; empty = not set
+    # Your own names for groups of places, e.g. {"name": "Phillip Island", "places": [{"name": "Cowes",
+    # "lat": .., "lon": ..}, ...]}: photos in any of those places get the area's name.
+    area_names: list[dict] = field(default_factory=list)
     photo_skip_duplicates: bool = True  # exact copies (of the library or each other) are left where they are
     map_tiles_online: bool = False      # OpenStreetMap tiles: opt-in, the tile server sees the viewed area
     # Duplicates: extra searches run with "Scan for duplicates"

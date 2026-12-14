@@ -121,3 +121,47 @@ def test_duplicates_left_alone_and_map(qtbot, tmp_path, monkeypatch):
     assert not moves["copy-a.jpg"].problems
     assert not any("Exact copy" in p for p in moves["b.jpg"].problems)  # still can't overwrite the library file
     assert ev_mod.EventEdits().names == {}
+
+
+class _FakePlaces:
+    ready = True
+
+    def search(self, text, limit=20):
+        towns = [("Fakeham, Nowhere", -41.0, 151.49), ("Testville, Nowhere", -41.02, 151.53)]
+        return [t for t in towns if t[0].lower().startswith(text.lower())]
+
+
+def test_area_dialog_and_settings_save(qtbot, tmp_path):
+    from PySide6.QtWidgets import QDialogButtonBox
+
+    from mediasweep.core.config import Config
+    from mediasweep.ui.area_names import AreaDialog, AreaNamesEditor, describe
+    from mediasweep.ui.settings_dialog import SettingsDialog
+
+    dlg = AreaDialog(_FakePlaces(), taken={"Fake Lake"})
+    qtbot.addWidget(dlg)
+    ok = dlg.buttons.button(QDialogButtonBox.Ok)
+    assert not ok.isEnabled()
+    dlg.name.setText("fake lake")                      # taken (case doesn't matter)
+    dlg.search.setText("fake")
+    dlg._add(dlg.results.item(0))
+    dlg._add(dlg.results.item(0))                      # the same place twice: once
+    assert not ok.isEnabled() and "already" in dlg.problem.text()
+    dlg.name.setText("Fake Isle")
+    dlg.search.setText("test")
+    dlg._add(dlg.results.item(0))
+    assert ok.isEnabled()
+    area = dlg.result_area()
+    assert area["name"] == "Fake Isle" and [p["name"] for p in area["places"]] == ["Fakeham", "Testville"]
+    assert describe(area) == "Fake Isle  ←  Fakeham, Testville"
+
+    cfg = Config()
+    s = SettingsDialog(cfg, [])
+    qtbot.addWidget(s)
+    assert isinstance(s.area_editor, AreaNamesEditor)
+    s.area_editor._dialog = lambda area, skip: dict(area or {}, name="Fake Isle", places=[
+        {"name": "Fakeham", "lat": -41.0, "lon": 151.49}])
+    s.area_editor.add()
+    s._save()
+    assert Config.load().area_names == [{"name": "Fake Isle", "places": [{"name": "Fakeham", "lat": -41.0,
+                                                                             "lon": 151.49}]}]

@@ -348,7 +348,7 @@ class PhotosView(QWidget):
         found = self.found
         h = self.config.home_area
         home = Home(h["lat"], h["lon"], h.get("radius_km", 10)) if h.get("lat") is not None else None
-        place_of = self.places.name_for if self.places.ready else None
+        place_of = pl.with_area_names(self.places.name_for if self.places.ready else None, self.config.area_names)
         events = split_events(found.items, self.config.event_gap_hours, self.config.event_distance_km, home,
                               place_of, self.edits)
         self._events = events

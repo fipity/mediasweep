@@ -102,7 +102,7 @@ class Places:
         return best
 
     def search(self, text: str, limit: int = 20) -> list[tuple[str, float, float]]:
-        """Places by name, for choosing a home area: (label, lat, lon)."""
+        """Places by name, for choosing a home area or an area's places: (label, lat, lon)."""
         like = text.strip() + "%"
         out = [(f"{n}, {s}", la, lo) for n, s, la, lo in self.db.execute(
             "SELECT name, state, lat, lon FROM areas WHERE name LIKE ? ORDER BY name LIMIT ?", (like, limit))]
@@ -181,6 +181,31 @@ class Places:
         self.db.commit()
         self._cache.clear()
         return n
+
+
+AREA_MEMBER_KM = 50.0   # a place only counts as the one picked for an area within this distance of it
+
+
+def with_area_names(place_of: Callable[[float, float], str | None] | None, areas: list[dict]):
+    """Wrap place_of so places that belong to one of the user's areas come back as the area's name.
+    A place is matched by name AND by being near the place that was picked (so another town with
+    the same name elsewhere isn't caught)."""
+    if place_of is None or not areas:
+        return place_of
+    index: dict[str, list[tuple[str, float, float]]] = {}
+    for area in areas:
+        name = str(area.get("name", "")).strip()
+        for p in area.get("places", []):
+            if name and p.get("name"):
+                index.setdefault(p["name"], []).append((name, float(p["lat"]), float(p["lon"])))
+
+    def named(lat: float, lon: float) -> str | None:
+        place = place_of(lat, lon)
+        for area, la, lo in index.get(place or "", ()):
+            if _km(lat, lon, la, lo) <= AREA_MEMBER_KM:
+                return area
+        return place
+    return named
 
 
 def _cell_id(i: int, j: int) -> int:

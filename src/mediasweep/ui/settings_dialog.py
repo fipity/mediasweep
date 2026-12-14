@@ -79,6 +79,10 @@ class SettingsDialog(QDialog):
         tabs.addTab(tmdb, "Movies && TV (TMDB)")
         tabs.addTab(libs, "Library folders")
         tabs.addTab(self._photos_tab(), "Photos (home area)")
+        from .area_names import AreaNamesEditor
+
+        self.area_editor = AreaNamesEditor(self.config.area_names, self._places)
+        tabs.addTab(self.area_editor, "Area names")
         tabs.addTab(self._subs_tab(), "Subtitles")
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self._save)
@@ -329,6 +333,7 @@ class SettingsDialog(QDialog):
         if self.home.get("lat") is not None:
             self.home["radius_km"] = self.home_radius.value()
         self.config.home_area = self.home
+        self.config.area_names = self.area_editor.areas
         self.config.opensubtitles_api_key = self.os_key.text().strip()
         self.config.opensubtitles_username = self.os_user.text().strip()
         self.config.opensubtitles_password = self.os_pass.text()
