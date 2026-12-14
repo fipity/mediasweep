@@ -22,7 +22,10 @@ def main() -> int:
     config = Config.load()
     theme.install(app, config.ui_theme)
     win = MainWindow(config)
+    state = win.restore_state()
     win.show()
+    if not state.get("welcome_seen"):
+        win.show_welcome()
     return app.exec()
 
 

@@ -4,11 +4,12 @@ by the tool pages; the duplicate scan bar sits at the bottom of the Duplicates p
 from __future__ import annotations
 
 import html
+import os
 
-from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt, QThreadPool, QTimer, QUrl
+from PySide6.QtCore import QByteArray, QEasingCurve, QPropertyAnimation, Qt, QThreadPool, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QGraphicsOpacityEffect, QGridLayout, QHBoxLayout, QLabel, QMainWindow, QMessageBox,
+    QAbstractItemView, QCheckBox, QLineEdit, QMenu, QGraphicsOpacityEffect, QGridLayout, QHBoxLayout, QLabel, QMainWindow, QMessageBox,
     QStackedWidget, QTabWidget, QVBoxLayout, QWidget,
 )
 
@@ -30,6 +31,9 @@ from .progress import show as show_progress
 from .sidebar import PAGES, Sidebar
 from .trash_dialog import ConfirmTrashDialog, TrashDoneDialog, plural, size_or_dash
 from .icons import icon
+from . import ui_state
+from .drops import DropZone
+from .toast import Toaster
 from .wizard import APPLY, CHOOSE, DONE, REVIEW, SCAN, TidyBar, ToolWizard
 from .workers import DuplicateScanJob, TrashJob
 
@@ -162,6 +166,16 @@ class MainWindow(QMainWindow):
         self.settings_page = SettingsPage(self.config, lambda: self.drives_panel.drives, self._about)
         self.settings_page.saved.connect(self.photos.refresh_settings)
         self._add_page("settings", self.settings_page)
+        self.drop_zones = {
+            "home": DropZone(self.pages["home"], "Drop to look for duplicates in these folders", self.scan_folders),
+            "duplicates": DropZone(self.pages["duplicates"], "Drop to look for duplicates in these folders",
+                                   self.scan_folders),
+            "movies": DropZone(self.pages["movies"], "Drop to look for movies & TV in these folders",
+                               lambda f: self._drop_on("movies", self.renamer.find, f)),
+            "photos": DropZone(self.pages["photos"], "Drop to sort the photos & videos in these folders",
+                               lambda f: self._drop_on("photos", self.photos.find, f)),
+            "files": DropZone(self.pages["files"], "Drop a folder to move the files in it", self._drop_on_files),
+        }
 
         central = QWidget()
         central.setProperty("surface", "page")
@@ -176,8 +190,13 @@ class MainWindow(QMainWindow):
         for i, (key, *_rest) in enumerate(PAGES, 1):
             sc = QShortcut(QKeySequence(f"Ctrl+{i}"), self)
             sc.activated.connect(lambda k=key: self.show_page(k))
-        QShortcut(QKeySequence("Ctrl+Q"), self).activated.connect(self.close)
-        QShortcut(QKeySequence("Ctrl+,"), self).activated.connect(lambda: self.show_page("settings"))
+        for keys, fn in (("Ctrl+Q", self.close), ("Ctrl+,", lambda: self.show_page("settings")),
+                         ("Ctrl+O", self.home.choose_folder), ("Ctrl+Z", self.undo_last),
+                         ("Ctrl+F", self.focus_filter), ("Ctrl+B", self.sidebar.toggle),
+                         ("F1", self.show_shortcuts), ("Ctrl+?", self.show_shortcuts)):
+            QShortcut(QKeySequence(keys), self).activated.connect(fn)
+        self.sidebar.menu_btn.setMenu(self._main_menu())
+        self.toaster = Toaster(self)
 
         self._badge_timer = QTimer(self)
         self._badge_timer.timeout.connect(self.update_badges)
@@ -357,7 +376,8 @@ class MainWindow(QMainWindow):
             name = self.tidy["drive"].display_name
             self.tidy_stop()
             self.show_page("home")
-            self.home.say(f"Finished tidying {name}. Everything you changed is in History and can be undone.")
+            self.toast(f"Finished tidying {name}. Everything you changed is in History and can be undone.", "ok",
+                       ("History", lambda: self.show_page("history")))
             return
         self._tidy_run()
 
@@ -402,6 +422,20 @@ class MainWindow(QMainWindow):
             self.show_page("photos")
             self.photos.find([drive.mountpoint])
 
+    def _drop_on(self, key: str, find, folders: list[str]) -> None:
+        self.show_page(key)
+        find(folders)
+
+    def _drop_on_files(self, folders: list[str]) -> None:
+        self.show_page("files")
+        if self.files_wizard.busy:
+            return
+        self.files.src.set_path(folders[0])
+        if len(folders) > 1:
+            self.files.dst.set_path(folders[1])   # two folders: the second is where they go
+        self.files_wizard.go(CHOOSE)
+        self.files_wizard.choose.say("")
+
     def scan_folders(self, folders: list[str]) -> None:
         self.show_page("duplicates")
         self.start_scan(folders)
@@ -417,6 +451,7 @@ class MainWindow(QMainWindow):
 
     def _restored(self) -> None:
         self.status.setText("Undone. Scan again to see the files among the duplicates.")
+        self.toast("Undone. Everything from that change is back where it was; History has the details.", "ok")
         self.home.refresh()
 
     # Scanning -----------------------------------------------------------------
@@ -663,6 +698,63 @@ class MainWindow(QMainWindow):
         self._done_dialog = TrashDoneDialog(report, self)
         self._done_dialog.open()
 
+    def _main_menu(self) -> QMenu:
+        m = QMenu(self)
+        for item in (
+                ("Scan a folder for duplicates…", "folder-open", "Ctrl+O", self.home.choose_folder),
+                ("Add subtitles to videos…", "subtitles", "", self.renamer.add_subtitles),
+                ("Undo the last change…", "undo-2", "Ctrl+Z", self.undo_last),
+                None,
+                ("Keyboard shortcuts", "keyboard", "F1", self.show_shortcuts),
+                ("Settings", "settings", "Ctrl+,", lambda: self.show_page("settings")),
+                ("About mediasweep", "info", "", self._about),
+                None,
+                ("Quit", "x", "Ctrl+Q", self.close)):
+            if item is None:
+                m.addSeparator()
+                continue
+            text, icon_name, keys, fn = item
+            a = m.addAction(icon(icon_name, "text"), text, fn)
+            if keys:
+                a.setShortcut(QKeySequence(keys))
+                a.setShortcutContext(Qt.WidgetShortcut)   # shown in the menu; the window's QShortcuts do the work
+        return m
+
+    def toast(self, text: str, kind: str = "info", action=None) -> None:
+        self.toaster.show(text, kind, action)
+
+    def show_shortcuts(self) -> None:
+        from .shortcuts import ShortcutsDialog
+
+        self._shortcuts = ShortcutsDialog(self)
+        self._shortcuts.open()
+
+    def last_batch(self):
+        """The newest change that can still be undone, or None."""
+        return next((b for b in self.history.batches() if b.status in ("done", "partly done", "partly restored")),
+                    None)
+
+    def undo_last(self) -> None:
+        b = self.last_batch()
+        if b is None:
+            self.toast("Nothing to undo: every change so far has been undone, or nothing has been changed yet.")
+            return
+        if QMessageBox.question(
+                self, "Undo", f"Undo “{b.title}” ({b.count:,} files)?\n\nEverything goes back where it was. "
+                "Files you've changed since are left alone.",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
+        self.undo_batch(b.id)
+
+    def focus_filter(self) -> None:
+        """Ctrl+F: the filter box of the list on this page."""
+        page = self.stack.currentWidget()
+        boxes = [w for w in page.findChildren(QLineEdit) if w.isVisibleTo(page)
+                 and "filter" in (w.placeholderText() + w.accessibleName()).casefold()]
+        if boxes:
+            boxes[0].setFocus(Qt.ShortcutFocusReason)
+            boxes[0].selectAll()
+
     def open_settings(self) -> None:
         self.show_page("settings")
 
@@ -681,7 +773,69 @@ class MainWindow(QMainWindow):
             "<a href='https://www.geonames.org/'>GeoNames</a> (CC BY 4.0). Looked up offline: photo locations "
             "never leave this computer.")
 
+    # Remembered state ---------------------------------------------------------
+
+    def save_state(self) -> None:
+        st = ui_state.load()
+        st.update({
+            "geometry": bytes(self.saveGeometry().toHex()).decode(),
+            "page": self.current_page() if self.current_page() != "settings" else "home",
+            "sidebar_compact": self.sidebar.user_compact,
+            "dup_tab": self.dup_tabs.currentIndex(),
+            "dup_mode": self.exact.mode(),
+            "movies_view": self.renamer.switch.value(),
+            "photos_tab": self.photos.tabs.currentIndex(),
+            "files_from": self.files.src.path,
+            "files_into": self.files.dst.path,
+        })
+        try:
+            ui_state.save(st)
+        except OSError:
+            pass   # nice to have: never stop the window closing
+
+    def restore_state(self) -> dict:
+        """Called by app.py before the window shows (tests start from a fresh window)."""
+        st = ui_state.load()
+        geo = st.get("geometry")
+        if isinstance(geo, str) and geo:
+            self.restoreGeometry(QByteArray.fromHex(geo.encode()))
+        if st.get("sidebar_compact"):
+            self.sidebar.toggle()
+        for view in (self.exact, self.similar, self.versions):
+            if st.get("dup_mode") in ("cards", "list"):
+                view.set_mode(st["dup_mode"])
+        if isinstance(st.get("dup_tab"), int) and 0 <= st["dup_tab"] < self.dup_tabs.count():
+            self.dup_tabs.setCurrentIndex(st["dup_tab"])
+        if st.get("movies_view") in ("matches", "tree", "files"):
+            self.renamer.show_view(st["movies_view"])
+        if isinstance(st.get("photos_tab"), int) and 0 <= st["photos_tab"] < self.photos.tabs.count():
+            self.photos.tabs.setCurrentIndex(st["photos_tab"])
+        for picker, key in ((self.files.src, "files_from"), (self.files.dst, "files_into")):
+            if isinstance(st.get(key), str) and os.path.isdir(st[key]):
+                picker.set_path(st[key])
+        if st.get("page") in self.pages:
+            self.show_page(st["page"], animate=False)
+        return st
+
+    def show_welcome(self) -> None:
+        from .welcome import WelcomeDialog
+
+        dlg = WelcomeDialog(self)
+        dlg.start.connect(lambda key: key and self.show_page(key))
+        dlg.finished.connect(lambda _r: self._welcomed())
+        self._welcome = dlg
+        dlg.open()
+
+    def _welcomed(self) -> None:
+        st = ui_state.load()
+        st["welcome_seen"] = True
+        try:
+            ui_state.save(st)
+        except OSError:
+            pass
+
     def closeEvent(self, event) -> None:
+        self.save_state()
         if self.control:
             self.control.cancel()
         self.pool.waitForDone(5000)

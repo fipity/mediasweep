@@ -155,6 +155,8 @@ class PreviewTable(QWidget):
         self.view.setSelectionBehavior(QTableView.SelectRows)
         self.view.setWordWrap(False)
         self.view.setTextElideMode(Qt.ElideMiddle)
+        self.view.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.view.customContextMenuRequested.connect(self._menu)
         self.view.verticalHeader().setVisible(False)
         self.view.verticalHeader().setDefaultSectionSize(row_height)
         hdr = self.view.horizontalHeader()
@@ -229,6 +231,31 @@ class PreviewTable(QWidget):
         else:
             self.proxy.group = group
             self.proxy.invalidateFilter()
+
+    def quick_look(self) -> None:
+        """Quick Look over the rows shown (in their order), starting at the current one."""
+        from .quick_look import quick_look
+
+        if self.model is None or not self.view.currentIndex().isValid():
+            return
+        n = self.proxy.rowCount()
+        rows = [self.proxy.mapToSource(self.proxy.index(r, 0)).row() for r in range(n)]
+        start = self.view.currentIndex().row()
+        quick_look(self, [self.model.plan.moves[r].src for r in rows], start,
+                   lambda i: self.view.setCurrentIndex(self.proxy.index(i, 1)))
+
+    def _menu(self, pos) -> None:
+        from .file_actions import file_menu
+
+        idx = self.view.indexAt(pos)
+        if self.model is None or not idx.isValid():
+            return
+        self.view.setCurrentIndex(idx)
+        m = self.model.plan.moves[self.proxy.mapToSource(idx).row()]
+        src0 = self.proxy.mapToSource(idx).siblingAtColumn(0)
+        extra = [] if not m.ok else [("Untick" if m.checked else "Tick", "check", lambda: self.model.setData(
+            src0, Qt.Unchecked if m.checked else Qt.Checked, Qt.CheckStateRole))]
+        file_menu(self, m.src, quick_look=self.quick_look, extra=extra).exec(self.view.viewport().mapToGlobal(pos))
 
     def current_row(self) -> int | None:
         idx = self.view.currentIndex()

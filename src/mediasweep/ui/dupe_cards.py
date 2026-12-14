@@ -49,6 +49,8 @@ class GroupCards(QAbstractScrollArea):
     toggle = Signal(str)
     mark = Signal(str, bool)          # path, trash? (keyboard: K keeps, Delete trashes)
     activated = Signal()
+    peek = Signal()                   # Space: Quick Look
+    menu = Signal(object, object)     # file, global position: right-click
 
     def __init__(self, view, parent=None):
         super().__init__(parent)
@@ -175,6 +177,12 @@ class GroupCards(QAbstractScrollArea):
         if h.badge:
             self.toggle.emit(self.file(h.group, h.file).path)
 
+    def contextMenuEvent(self, ev) -> None:
+        h = self.hit(self.viewport().mapFromGlobal(ev.globalPos()))
+        if h is not None and h.file >= 0:
+            self.set_current(h.group, h.file, ensure_visible=False)
+            self.menu.emit(self.file(h.group, h.file), ev.globalPos())
+
     def mouseDoubleClickEvent(self, ev) -> None:
         h = self.hit(ev.position().toPoint())
         if h is not None and h.file >= 0 and not h.badge:
@@ -223,6 +231,12 @@ class GroupCards(QAbstractScrollArea):
             self.mark.emit(self.current_file().path, True)
         elif k in (Qt.Key_Return, Qt.Key_Enter) and self.current:
             self.activated.emit()
+        elif k == Qt.Key_Space and self.current:
+            self.peek.emit()
+        elif k == Qt.Key_Menu and self.current:
+            i, j = self.current
+            r = self._row_rect(i, j)
+            self.menu.emit(self.current_file(), self.viewport().mapToGlobal(r.center().toPoint()))
         else:
             return super().keyPressEvent(ev)
 

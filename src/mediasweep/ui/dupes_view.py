@@ -220,6 +220,8 @@ class ExactDupesView(QWidget):
         self.cards.current_changed.connect(self._card_current)
         self.cards.toggle.connect(lambda path: self.set_ticked(path, path not in self.selected))
         self.cards.mark.connect(self.set_ticked)
+        self.cards.peek.connect(self.quick_look)
+        self.cards.menu.connect(self._file_menu)
         if kind != "versions":
             self.cards.activated.connect(self.compare)
         self.body = QStackedWidget()
@@ -506,6 +508,27 @@ class ExactDupesView(QWidget):
             self.cards.current = (row, next((j for j, x in enumerate(files) if f and x.path == f.path), 0))
             self.cards.refresh()
         self._show(f)
+
+    def quick_look(self) -> None:
+        """Space: the current file big; arrows go through every file of the shown groups."""
+        from .quick_look import quick_look
+
+        files = [(i, j, f) for i, g in enumerate(self.cards.groups) for j, f in enumerate(g.files)]
+        if not files or self.cards.current is None:
+            return
+        start = next((n for n, (i, j, _f) in enumerate(files) if (i, j) == tuple(self.cards.current)), 0)
+        quick_look(self, [f.path for _i, _j, f in files], start,
+                   lambda n: self.cards.set_current(files[n][0], files[n][1]))
+
+    def _file_menu(self, f: DupFile, pos) -> None:
+        from .file_actions import file_menu
+
+        trash = f.path in self.selected
+        extra = [("Keep this one" if trash else "Mark for the Trash", "check" if trash else "trash-2",
+                  lambda: self.set_ticked(f.path, not trash))]
+        if self.kind != "versions":
+            extra.append(("Compare…", "eye", self.compare))
+        file_menu(self, f.path, quick_look=self.quick_look, extra=extra).exec(pos)
 
     def _card_current(self, f: DupFile | None) -> None:
         it = self._items.get(f.path) if f else None

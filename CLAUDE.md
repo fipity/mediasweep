@@ -189,7 +189,19 @@ src/mediasweep/
                          event_cards shares its model + selection. apply_btn lives in the view's bottom bar
     photo_cards.py       EventCards (event rows as cards: 2x2 mosaic, place, when(), counts, flags, Sort/Skip pill ticks
                          the whole event via PreviewModel.setData; data in ROLE_CARD) and PhotoGrid (thumbnails of the
-                         PreviewTable's proxy, shared selection, companions hidden, badge/Space ticks one photo)
+                         PreviewTable's proxy, shared selection, companions hidden, badge/Enter/X ticks one photo,
+                         Space/double-click = Quick Look)
+    toast.py             Toaster(window).show(text, kind ok/info/warn, action=(label, fn)): bottom-centre, max 3,
+                         pause on hover, screen-reader Alert; main_window.toast(). Never the only place a result is said
+    quick_look.py        quick_look(parent, paths, index, follow): Space in dup cards / photo grid / file list (context
+                         menu); arrows step and move the list's selection via follow; reads only
+    file_actions.py      open_file, show_in_folder (FileManager1.ShowItems over the session bus, else the folder),
+                         copy_path, file_menu(parent, path, quick_look, extra) = right-click menu everywhere
+    shortcuts.py         SHORTCUTS (the F1 list) + ShortcutsDialog; global keys bound in main_window
+    drops.py             DropZone(page, text, on_drop): folders only, overlay while dragging; main_window.drop_zones
+    welcome.py           WelcomeDialog (first start: three promises + where to start); app.py shows it once
+    ui_state.py          ui-state.json in config dir (0600): geometry, page, sidebar, dup tab/mode, movies view,
+                         photos tab, Files folders, welcome_seen. main_window.save_state (close) / restore_state (app.py)
     map_view.py          QGraphicsView map: offline lat/lon grid by default; OSM tiles only after a Yes
                          (config.map_tiles_online), z/x/y only, 2 at a time, cached in cache/tiles, fetched when
                          the view settles (120 ms), old zoom level kept until the new one is complete.
@@ -340,6 +352,9 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - **Redesign phase 6 (Files + Tidy)**: Files page is a wizard (from/into pickers, Before & after); "Tidy this drive"
   walks Duplicates → Movies & TV → Photos with a TidyBar (Next / Stop) and a Next button on each Done step.
   289 tests + 6 fs.
+- **Redesign phase 7 (polish)**: toasts, Quick Look (Space), right-click menus, main menu (sidebar ☰), shortcuts
+  (Ctrl+O/F/Z/B, F1 list), drop folders on any tool page, welcome on first start, remembered window state.
+  297 tests + 6 fs.
 - **Phone import (0.4.0)**: Photos & Videos > Import from phone… (gvfs MTP/PTP, copy-only, earlier imports and
   library copies skipped, phone thumbnails made in the background). 252 tests + 6 fs. Not yet tried with a real
   phone.

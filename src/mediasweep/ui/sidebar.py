@@ -8,7 +8,9 @@ from __future__ import annotations
 
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
-from PySide6.QtWidgets import QAbstractButton, QButtonGroup, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QAbstractButton, QBoxLayout, QButtonGroup, QHBoxLayout, QLabel, QToolButton, QVBoxLayout, QWidget,
+)
 
 from . import icons, theme
 from .widgets import tool_button
@@ -166,11 +168,15 @@ class Sidebar(QWidget):
             lay.addWidget(b)
         self.fold = tool_button("panel-left-close", "Show icons only")
         self.fold.clicked.connect(self.toggle)
-        foot = QHBoxLayout()
-        foot.setContentsMargins(4, 8, 0, 0)
-        foot.addWidget(self.fold)
-        foot.addStretch(1)
-        lay.addLayout(foot)
+        self.menu_btn = tool_button("menu", "Main menu")   # the window fills in its menu
+        self.menu_btn.setPopupMode(QToolButton.InstantPopup)
+        self.foot = QBoxLayout(QBoxLayout.LeftToRight)
+        self.foot.setContentsMargins(4, 8, 0, 0)
+        self.foot.setSpacing(4)
+        self.foot.addWidget(self.fold)
+        self.foot.addWidget(self.menu_btn)
+        self.foot.addStretch(1)
+        lay.addLayout(self.foot)
         self.set_compact(False)
 
     def select(self, key: str) -> None:
@@ -190,6 +196,7 @@ class Sidebar(QWidget):
             b.updateGeometry()
             b.update()
         self.name.setVisible(not on)
+        self.foot.setDirection(QBoxLayout.TopToBottom if on else QBoxLayout.LeftToRight)
         width = theme.SIDEBAR_WIDTH["compact" if on else "full"]
         self.setFixedWidth(width)
         name = "panel-left-open" if on else "panel-left-close"

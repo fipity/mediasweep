@@ -44,7 +44,7 @@ from mediasweep.core.media import tmdb  # noqa: E402
 from mediasweep.ui import drives_panel  # noqa: E402
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--set", choices=["readme", "shell", "wizard"], default="readme")
+ap.add_argument("--set", choices=["readme", "shell", "wizard", "polish"], default="readme")
 ap.add_argument("--themes", default="light")
 ap.add_argument("--out", default=str(OUT))
 args = ap.parse_args()
@@ -122,7 +122,62 @@ def shots(name: str) -> None:
     theme.manager().set_mode(THEMES[0])
 
 
+def shots_of(widget, name: str) -> None:
+    """A dialog or popup (its own window) in every requested theme."""
+    for t in THEMES:
+        theme.manager().set_mode(t)
+        settle()
+        OUT.mkdir(parents=True, exist_ok=True)
+        widget.grab().save(str(OUT / f"{name}-{t}.png"))
+        print("wrote", OUT / f"{name}-{t}.png")
+    theme.manager().set_mode(THEMES[0])
+
+
 settle()
+if args.set == "polish":   # welcome, Quick Look, shortcuts, toast, drop highlight, main menu
+    from mediasweep.ui import quick_look as ql  # noqa: E402
+    from mediasweep.ui.shortcuts import ShortcutsDialog  # noqa: E402
+    from mediasweep.ui.welcome import WelcomeDialog  # noqa: E402
+
+    w.show_page("home", animate=False)
+    wel = WelcomeDialog(w)
+    wel.show()
+    shots_of(wel, "welcome")
+    wel.close()
+    sc = ShortcutsDialog(w)
+    sc.resize(620, 900)
+    sc.show()
+    shots_of(sc, "shortcuts")
+    sc.close()
+    w.start_scan()
+    settle(lambda: w.scan_btn.isEnabled())
+    w.dup_tabs.setCurrentWidget(w.similar)
+    w.similar.cards.set_current(0, 0)
+    w.similar.quick_look()
+    look = ql._open
+    look.resize(1100, 760)
+    settle()
+    shots_of(look, "quick-look")
+    look.close()
+    w.toast("Undone. Everything from that change is back where it was; History has the details.", "ok",
+            ("History", lambda: None))
+    shots("toast")
+    for t in list(w.toaster.live()):
+        t._remove()
+    w.show_page("movies", animate=False)
+    z = w.drop_zones["movies"]
+    z.overlay.setGeometry(z.page.rect())
+    z.overlay.show()
+    z.overlay.raise_()
+    shots("drop")
+    z.overlay.hide()
+    menu = w.sidebar.menu_btn.menu()
+    menu.popup(w.mapToGlobal(w.rect().bottomLeft()))
+    shots_of(menu, "menu")
+    menu.close()
+    w.close()
+    shutil.rmtree(tmp, ignore_errors=True)
+    sys.exit(0)
 if args.set == "shell":
     w.show_page("home", animate=False)
     shots("home-empty")

@@ -79,7 +79,7 @@ def test_grid_badge_and_space_tick_one_photo(view, qtbot):
     assert not m.checked
     v.grid.setFocus()
     v.grid.setCurrentIndex(idx)
-    qtbot.keyClick(v.grid, Qt.Key_Space)
+    qtbot.keyClick(v.grid, Qt.Key_Return)
     assert m.checked
 
 

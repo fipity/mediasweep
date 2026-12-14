@@ -342,6 +342,7 @@ QPushButton[kind="primary"] {{ background: {c.accent}; color: {c.on_accent}; bor
 QPushButton[kind="primary"]:hover {{ background: {c.accent_hover}; border-color: {c.accent_hover}; }}
 QPushButton[kind="primary"]:focus {{ border: 2px solid {c.text}; }}
 QPushButton[kind="primary"]:disabled {{ background: {c.border}; border-color: {c.border}; color: {c.faint}; }}
+QToolButton[kind="flat"]::menu-indicator {{ image: none; width: 0; }}
 QPushButton[kind="segment"] {{ border-radius: 0; padding: 5px 14px; background: {c.card}; margin-left: -1px; }}
 QPushButton[kind="segment"][pos="first"] {{ border-top-left-radius: {r['small']}px;
     border-bottom-left-radius: {r['small']}px; margin-left: 0; }}

@@ -149,7 +149,7 @@ def test_tidy_walks_through_the_tools(win, qtbot, tmp_path):
     qtbot.waitUntil(lambda: win.photos.find_btn.isEnabled(), timeout=10000)
     win.tidy_bars[2].next_btn.click()
     assert win.current_page() == "home" and win.tidy is None
-    assert "Finished tidying" in win.home.notice.text()
+    assert any("Finished tidying" in t.label.text() for t in win.toaster.live())
     assert not any(b.isVisibleTo(win) for b in win.tidy_bars)
 
 

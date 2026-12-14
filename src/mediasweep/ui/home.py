@@ -1,7 +1,7 @@
 """Home: each drive as a card (space used / wasted by duplicates / free), a summary strip, charts.
 
 Numbers come from the last duplicate scan of each drive (core.scanstats); nothing here scans
-by itself. Dropping a folder on the page starts a duplicate scan of it.
+by itself. Dropping a folder on the page starts a duplicate scan of it (main_window.drop_zones).
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ import os
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QFileDialog, QGridLayout, QHBoxLayout, QMessageBox, QScrollArea, QVBoxLayout, QWidget,
+    QFileDialog, QGridLayout, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget,
 )
 
 from ..core.drives import Drive
@@ -98,13 +98,9 @@ class HomePage(QWidget):
     def __init__(self, win, parent=None):
         super().__init__(parent)
         self.win = win
-        self.setAcceptDrops(True)
         self.cards: list[DriveCard] = []
         self._cols = 0
 
-        self.notice = label("", "keep", wrap=True)   # one-line news, e.g. "Finished tidying …"
-        self.notice.setVisible(False)
-        self.notice.setAccessibleName("Notice")
         self.header = PageHeader("Home", "Your drives at a glance. Nothing changes until you review and apply.")
         add = button("Scan a folder…", "", "folder-open")
         add.clicked.connect(self.choose_folder)
@@ -193,7 +189,6 @@ class HomePage(QWidget):
         outer.setContentsMargins(theme.SPACE["xxl"], theme.SPACE["xl"], theme.SPACE["xl"], 0)
         outer.setSpacing(theme.SPACE["l"])
         outer.addWidget(self.header)
-        outer.addWidget(self.notice)
         outer.addWidget(scroll, 1)
 
     # data ----------------------------------------------------------------------------------
@@ -249,15 +244,7 @@ class HomePage(QWidget):
         self.undo_btn.setAccessibleName(f"Undo {b.title}")
 
     def _undo_last(self) -> None:
-        if self._last_id is None:
-            return
-        b = self.win.history.batch(self._last_id)
-        if QMessageBox.question(
-                self, "Undo", f"Undo “{b.title}” ({b.count:,} files)?\n\nEverything goes back where it was. "
-                "Files you've changed since are left alone.",
-                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
-            return
-        self.win.undo_batch(self._last_id)
+        self.win.undo_last()
 
     # layout ---------------------------------------------------------------------------------
     def _layout_cards(self) -> None:
@@ -277,23 +264,9 @@ class HomePage(QWidget):
         self._layout_cards()
 
     # folders ---------------------------------------------------------------------------------
-    def say(self, text: str) -> None:
-        self.notice.setText(text)
-        self.notice.setVisible(bool(text))
-
     def choose_folder(self) -> None:
         path = QFileDialog.getExistingDirectory(self, "Choose a folder to scan for duplicates",
                                                 os.path.expanduser("~"))
         if path:
             self.win.scan_folders([path])
-
-    def dragEnterEvent(self, ev) -> None:
-        if any(u.isLocalFile() and os.path.isdir(u.toLocalFile()) for u in ev.mimeData().urls()):
-            ev.acceptProposedAction()
-
-    def dropEvent(self, ev) -> None:
-        folders = [u.toLocalFile() for u in ev.mimeData().urls() if u.isLocalFile() and os.path.isdir(u.toLocalFile())]
-        if folders:
-            ev.acceptProposedAction()
-            self.win.scan_folders(folders)
 

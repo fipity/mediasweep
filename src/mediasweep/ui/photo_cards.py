@@ -301,7 +301,8 @@ class PhotoDelegate(QStyledItemDelegate):
 
 class PhotoGrid(QListView):
     """Thumbnails of the rows the file list shows (same filter, same selection). Click the round badge or press
-    Space to tick / untick; companions (RAW+JPEG pairs, sidecars) follow their main file and aren't shown."""
+    Enter (or X) to tick / untick; Space or a double-click opens Quick Look. Companions (RAW+JPEG pairs,
+    sidecars) follow their main file and aren't shown."""
 
     def __init__(self, preview, parent=None):
         super().__init__(parent)
@@ -319,6 +320,8 @@ class PhotoGrid(QListView):
         self.setMouseTracking(True)
         self.setFrameShape(QListView.NoFrame)
         self.setAccessibleName("Photos and videos")
+        self.setAccessibleDescription("Space: Quick Look. Enter: tick or untick.")
+        self.doubleClicked.connect(lambda _i: self.quick_look())
         for sig in (preview.proxy.modelReset, preview.proxy.layoutChanged, preview.proxy.rowsInserted,
                     preview.proxy.rowsRemoved):
             sig.connect(self.hide_companions)
@@ -361,8 +364,36 @@ class PhotoGrid(QListView):
             return
         super().mousePressEvent(ev)
 
+    def shown(self) -> list:
+        return [self.preview.proxy.index(r, 0) for r in range(self.preview.proxy.rowCount()) if not self.isRowHidden(r)]
+
+    def quick_look(self) -> None:
+        from .quick_look import quick_look
+
+        idx = self.currentIndex()
+        shown = self.shown()
+        if not idx.isValid() or not shown:
+            return
+        rows = [i.row() for i in shown]
+        start = rows.index(idx.row()) if idx.row() in rows else 0
+        quick_look(self, [self.move(i).src for i in shown], start, lambda n: self.setCurrentIndex(shown[n]))
+
+    def contextMenuEvent(self, ev) -> None:
+        from .file_actions import file_menu
+
+        idx = self.indexAt(ev.pos())
+        m = self.move(idx)
+        if m is None:
+            return
+        self.setCurrentIndex(idx)
+        extra = [] if not m.ok else [("Untick" if m.checked else "Tick", "check", lambda: self.toggle(idx))]
+        file_menu(self, m.src, quick_look=self.quick_look, extra=extra).exec(ev.globalPos())
+
     def keyPressEvent(self, ev) -> None:
-        if ev.key() == Qt.Key_Space and self.currentIndex().isValid():
+        if self.currentIndex().isValid() and ev.key() == Qt.Key_Space:
+            self.quick_look()
+            return
+        if self.currentIndex().isValid() and ev.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_X):
             for idx in (self.selectedIndexes() or [self.currentIndex()]):
                 if idx.column() == 0:
                     self.toggle(idx)
