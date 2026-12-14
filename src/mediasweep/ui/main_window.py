@@ -60,7 +60,11 @@ class MainWindow(QMainWindow):
 
         self.tools = QTabWidget()
         self.tools.addTab(dup_tabs, "Duplicates")
-        self.tools.addTab(placeholder("The movie & TV renamer arrives in Phase 4."), "Movies && TV")
+        from .renamer_view import RenamerView
+
+        self.renamer = RenamerView(self.drives_panel, self.config, self.open_settings)
+        self.renamer.applied.connect(self.history_view.reload)
+        self.tools.addTab(self.renamer, "Movies && TV")
         self.tools.addTab(placeholder("The photo & video sorter arrives in Phase 6."), "Photos && Videos")
         self.tools.addTab(self.history_view, "History")
 
@@ -98,6 +102,10 @@ class MainWindow(QMainWindow):
         lay.addLayout(bar)
         self.setCentralWidget(central)
 
+        file_menu = self.menuBar().addMenu("&File")
+        file_menu.addAction("Settings…").triggered.connect(self.open_settings)
+        file_menu.addSeparator()
+        file_menu.addAction("Quit").triggered.connect(self.close)
         tools = self.menuBar().addMenu("&Tools")
         tools.addAction("Move files to a folder…").triggered.connect(self._move_tool)
         about = self.menuBar().addMenu("&Help").addAction("About mediasweep")
@@ -252,11 +260,20 @@ class MainWindow(QMainWindow):
             self.history_view.reload()
             self.status.setText("Files moved. Undo from the History tab if needed.")
 
+    def open_settings(self) -> None:
+        from .settings_dialog import SettingsDialog
+
+        SettingsDialog(self.config, self.drives_panel.drives, self).exec()
+
     def _about(self) -> None:
         QMessageBox.about(
             self, "About mediasweep",
             f"<b>mediasweep {__version__}</b><br>Find duplicates, rename movies & TV and sort photos, "
-            "with a preview before every change and undo for every batch.<br><br>MIT licence.")
+            "with a preview before every change and undo for every batch.<br><br>MIT licence."
+            "<hr><b>Movie and TV information</b><br>"
+            "This product uses the TMDB API but is not endorsed or certified by TMDB. "
+            "Titles, episode names and posters come from "
+            "<a href='https://www.themoviedb.org/'>The Movie Database (TMDB)</a>.")
 
     def closeEvent(self, event) -> None:
         if self.control:

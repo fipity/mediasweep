@@ -19,7 +19,10 @@ def test_config_round_trip_and_private_permissions():
 
 def test_env_key_used_when_config_has_none(monkeypatch):
     monkeypatch.setenv("TMDB_API_KEY", "from-env")
-    assert Config.load().tmdb_api_key == "from-env"
+    cfg = Config.load()
+    assert cfg.tmdb_key() == "from-env"
+    cfg.save()
+    assert "from-env" not in Config.path().read_text()  # never copied into the config file
 
 
 def test_unknown_keys_ignored():

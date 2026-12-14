@@ -135,9 +135,11 @@ class PreviewTable(QWidget):
     apply_requested = Signal(object)  # Plan
 
     def __init__(self, plan: Plan | None = None, details: Callable[[FileMove], str] = default_details,
-                 apply_label: str = "Apply", parent=None):
+                 apply_label: str = "Apply", thumbnail: Callable[[FileMove], object] | None = None,
+                 row_height: int = 22, parent=None):
         super().__init__(parent)
         self.details = details
+        self.thumbnail = thumbnail
         self.model: PreviewModel | None = None
         self.proxy = _Filter()
         self.view = QTableView()
@@ -147,7 +149,7 @@ class PreviewTable(QWidget):
         self.view.setWordWrap(False)
         self.view.setTextElideMode(Qt.ElideMiddle)
         self.view.verticalHeader().setVisible(False)
-        self.view.verticalHeader().setDefaultSectionSize(22)
+        self.view.verticalHeader().setDefaultSectionSize(row_height)
         hdr = self.view.horizontalHeader()
         hdr.setSectionResizeMode(QHeaderView.Interactive)
         hdr.setStretchLastSection(True)
@@ -174,7 +176,8 @@ class PreviewTable(QWidget):
 
         self.apply_btn = QPushButton(apply_label)
         self.apply_btn.clicked.connect(lambda: self.model and self.apply_requested.emit(self.model.plan))
-        note = QLabel("Nothing changes until you click Apply. Every batch can be undone from History.")
+        note = QLabel(f"Nothing changes until you click {apply_label.replace('&&', '&')}. "
+                      "Every batch can be undone from History.")
         note.setStyleSheet("color: #555")
         bottom = QHBoxLayout()
         bottom.addWidget(note, 1)
@@ -200,14 +203,20 @@ class PreviewTable(QWidget):
             self.summary.setText("Nothing to preview yet.")
             self.apply_btn.setEnabled(False)
             return
-        self.model = PreviewModel(plan, self.details)
+        self.model = PreviewModel(plan, self.details, self.thumbnail)
         self.model.ticks_changed.connect(self._revalidate.start)
         self.model.ticks_changed.connect(self._update_summary)
         self.proxy.setSourceModel(self.model)
-        self.view.setColumnWidth(0, 28)
+        self.view.setColumnWidth(0, 28 if self.thumbnail is None else 80)
         for c, wdt in ((1, 360), (2, 420), (3, 260)):
             self.view.setColumnWidth(c, wdt)
         self._update_summary()
+
+    def current_row(self) -> int | None:
+        idx = self.view.currentIndex()
+        if not idx.isValid() or self.model is None:
+            return None
+        return self.proxy.mapToSource(idx).row()
 
     def _do_revalidate(self) -> None:
         if self.model:

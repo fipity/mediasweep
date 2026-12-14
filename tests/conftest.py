@@ -19,6 +19,14 @@ def isolated_dirs(tmp_path, monkeypatch):
     # The real home Trash must never be touched: point XDG_DATA_HOME at a temp dir.
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "_xdg_data"))
     monkeypatch.delenv("TMDB_API_KEY", raising=False)
+    # Never talk to the real TMDB: every client the app makes uses the fake server.
+    from fake_tmdb import FakeTMDB
+
+    from mediasweep.core.media import tmdb as tmdb_mod
+
+    fake = FakeTMDB()
+    monkeypatch.setattr(tmdb_mod, "client_for", lambda cfg: tmdb_mod.TMDB(
+        cfg.tmdb_key(), cfg.metadata_language, transport=fake.transport(), min_interval=0))
 
 
 def make_drive(root: Path, uuid: str, label: str = "", fstype: str = "ext4", removable: bool = False) -> Drive:

@@ -33,6 +33,7 @@ class FileMove:
     checked: bool = True
     problems: list[str] = field(default_factory=list)
     info: dict = field(default_factory=dict)  # tool-specific details shown in the preview
+    blockers: list[str] = field(default_factory=list)  # tool-level reasons this row can't be applied
     group: str = ""                           # e.g. an event folder, for group-level ticking
 
     @property
@@ -118,7 +119,9 @@ def _parent_problem(path: str, stop: str) -> str | None:
 def validate(plan: Plan, free_space: Callable[[Drive], int | None] = lambda d: d.free_bytes()) -> Plan:
     listing = _Listing()
     for m in plan.moves:
-        m.problems = []
+        m.problems = list(m.blockers)
+        if m.blockers:
+            continue
         fam = family(m.dst_drive.fstype)
         try:
             st = os.lstat(m.src)

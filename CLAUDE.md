@@ -50,6 +50,16 @@ src/mediasweep/
                          -> verify -> rename into place -> trash original), undo_batch (reverse order, all op
                          kinds incl. trash), recover_interrupted (all op kinds), find_in_trash
     movetool.py          build_move_plan for Tools > Move files to a folder
+    media/parse.py       guessit -> MediaGuess(kind movie/episode/personal, title, year, season, episodes,
+                         part, country, is_sample); is_personal_video (VID_/PXL_/GOPR/dates -> photo sorter)
+    media/naming.py      MediaMatch; library_relpath (Plex/Jellyfin, every part through fsnames.safe_name)
+    media/tmdb.py        TMDB v3 client (api_key or v4 Bearer), SQLite cache (key never stored), posters,
+                         429 retry, offline -> stale cache; client_for(config) is the ONLY constructor the app
+                         uses (conftest swaps it for tests/fake_tmdb.py)
+    media/match.py       confidence 0-100 (title similarity 70% + year 30%, +5 origin country, -15 if two
+                         near-equal candidates); SURE=75 -> ticked
+    media/renamer.py     find_videos, lookup (one search per show), build_plan (into the file's own drive's
+                         library root; FileMove.blockers for tool-level problems), rematch (whole show)
     history.py           history.db (batches, ops: pending->done/failed/skipped/restored, paths relative
                          to drive UUID) + plain-text logs/; write-ahead so crashes can be reconciled
   ui/                    PySide6 only
@@ -61,6 +71,8 @@ src/mediasweep/
     preview_table.py     PreviewTable (shared by every tool): model over Plan, tick/untick, filter, problems,
                          debounced re-validate on tick changes, apply_requested(plan); optional thumbnail hook
     move_tool.py         MoveFilesDialog (Tools menu)
+    renamer_view.py      Movies & TV tab (RenamerJob -> PreviewTable with poster thumbnails), MatchDialog
+    settings_dialog.py   File > Settings: TMDB key (+Test), language, library folder per drive, folder names
     workers.py           QRunnable wrappers; signals carry results back to the UI thread
 tests/                   pytest; conftest isolates XDG dirs, provides make_drive/present/write
 ```
@@ -126,9 +138,9 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - **Phase 3 done**: fsnames, fsops (no-overwrite rename, verified copy), Plan + validate,
   executor (apply/undo/recover for all op kinds), PreviewTable, Tools > Move files to a folder,
   History Undo. 115 tests + 6 opt-in real-filesystem tests (FAT32/exFAT/NTFS).
-- **Next: Phase 4, Movie & TV renamer**: guessit parsing (movie vs episode, title, year, S/E,
-  multi-episode), TMDB v3 client with SQLite response cache + confidence score + posters,
-  manual search/pick dialog, Settings screen (TMDB key, language, library root per drive),
-  Plex/Jellyfin target names built with fsnames.safe_name, preview via PreviewTable (poster
-  thumbnails via the thumbnail hook), apply/undo through the executor. Mock TMDB in tests.
-  TMDB attribution in About. Needs the owner's TMDB key in Settings or .env.
+- **Phase 4 done**: guessit parsing + camera-video detection, TMDB client (cache, posters, Bearer or
+  api_key), confidence matching, Plex/Jellyfin names, per-drive library roots, Movies & TV tab, Change
+  match dialog (whole show), Settings dialog, TMDB attribution in About and README. 133 tests + 6 fs.
+- **Next: Phase 5**: subtitles (.srt/.ass/.sub/.idx, language tags like `.en.srt`/`.eng.forced.srt`)
+  move with their video; tidy empty/left-over release folders; optional junk clean-up (samples,
+  .nfo/.txt/.url/.exe, "RARBG.txt"...) OFF by default, junk goes to Trash through the executor.

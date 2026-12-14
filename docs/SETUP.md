@@ -58,9 +58,16 @@ doesn't depend on the mount path; it identifies drives by UUID.
 
 Nothing is ever written to a drive being scanned.
 
-## Getting a TMDB API key (from Phase 4)
+## Getting a TMDB API key
 
 1. Create a free account at themoviedb.org.
 2. Go to Settings → API and request a developer key.
-3. Paste the "API Key (v3 auth)" into mediasweep's Settings, or put
-   `TMDB_API_KEY=...` in a `.env` file in the project folder for development.
+3. Paste the "API Key (v3 auth)" (or the longer "API Read Access Token") into
+   mediasweep's **File → Settings**, and click **Test key**. Or put
+   `TMDB_API_KEY=...` in a `.env` file in the project folder for development:
+   a key from the environment or `.env` is used but never copied into
+   `config.toml`.
+4. In **Settings → Library folders**, choose a library folder on each drive
+   that holds movies or TV. `Movies/` and `TV Shows/` are created inside it.
+
+Tests never contact TMDB: `tests/fake_tmdb.py` stands in for it.

@@ -1,0 +1,307 @@
+"""Movies & TV tab: find videos, check TMDB matches (with posters), fix matches, apply."""
+
+from __future__ import annotations
+
+import os
+
+from PySide6.QtCore import QSize, Qt, QThreadPool, Signal
+from PySide6.QtGui import QGuiApplication, QIcon, QPixmap
+from PySide6.QtWidgets import (
+    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+    QListWidgetItem, QMessageBox, QProgressBar, QPushButton, QSpinBox, QVBoxLayout, QWidget,
+)
+
+from ..core import paths
+from ..core.config import Config
+from ..core.media import renamer
+from ..core.media.naming import MediaMatch, display_title
+from ..core.plan import FileMove, Plan
+from ..core.scanner import ScanControl
+from .preview_table import PreviewTable
+from .workers import ApplyJob, RenamerJob
+
+_pix_cache: dict[str, QPixmap] = {}
+
+
+def poster_pixmap(path: str | None, height: int = 48) -> QPixmap | None:
+    if not path:
+        return None
+    key = f"{path}:{height}"
+    if key not in _pix_cache:
+        pix = QPixmap(path)
+        _pix_cache[key] = pix.scaledToHeight(height, Qt.SmoothTransformation) if not pix.isNull() else QPixmap()
+    pix = _pix_cache[key]
+    return None if pix.isNull() else pix
+
+
+def cached_poster(poster_path: str | None) -> str | None:
+    """A poster already in the local cache (never downloads)."""
+    if not poster_path:
+        return None
+    local = paths.cache_dir() / "posters" / os.path.basename(poster_path)
+    return str(local) if local.exists() else None
+
+
+def details(m: FileMove) -> str:
+    text = m.info.get("details") or ""
+    if m.info.get("unsure"):
+        text += " · unsure: check it, then tick"
+    return text
+
+
+class MatchDialog(QDialog):
+    """Search TMDB and pick the right movie or show."""
+
+    def __init__(self, move: FileMove, config: Config, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Change match")
+        self.resize(640, 560)
+        self.config = config
+        self.item: renamer.VideoItem = move.info["item"]
+        self.chosen: MediaMatch | None = None
+        g = self.item.guess
+
+        self.query = QLineEdit(g.title)
+        self.kind = QComboBox()
+        self.kind.addItem("Movie", "movie")
+        self.kind.addItem("TV show", "episode")
+        self.kind.setCurrentIndex(0 if g.kind == "movie" else 1)
+        self.year = QSpinBox()
+        self.year.setRange(0, 2100)
+        self.year.setSpecialValueText("any year")
+        self.year.setValue(g.year or 0)
+        search = QPushButton("Search")
+        search.setDefault(True)
+        search.clicked.connect(self.search)
+        row = QHBoxLayout()
+        row.addWidget(self.query, 1)
+        row.addWidget(self.kind)
+        row.addWidget(self.year)
+        row.addWidget(search)
+
+        self.results = QListWidget()
+        self.results.setIconSize(QSize(46, 69))
+        self.results.itemDoubleClicked.connect(lambda *_: self._ok())
+        self.whole_show = QCheckBox("Use this for every episode of the same show")
+        self.whole_show.setChecked(True)
+        self.whole_show.setVisible(g.kind == "episode")
+        self.kind.currentIndexChanged.connect(lambda: self.whole_show.setVisible(self.kind.currentData() == "episode"))
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self._ok)
+        buttons.rejected.connect(self.reject)
+
+        lay = QVBoxLayout(self)
+        lay.addWidget(QLabel(f"File: <b>{move.src}</b>"))
+        lay.addLayout(row)
+        lay.addWidget(self.results, 1)
+        lay.addWidget(self.whole_show)
+        lay.addWidget(buttons)
+        self._show(self.item.candidates)
+
+    def _show(self, matches: list[MediaMatch]) -> None:
+        self.results.clear()
+        for m in matches:
+            label = display_title(m.title, m.year) + ("  · TV" if m.kind == "episode" else "  · Movie")
+            if m.source == "tmdb" and m.confidence:
+                label += f"  · {m.confidence}%"
+            it = QListWidgetItem(label)
+            pix = poster_pixmap(m.poster_file or cached_poster(m.poster_path), 69)
+            if pix:
+                it.setIcon(QIcon(pix))
+            it.setData(Qt.UserRole, m)
+            self.results.addItem(it)
+        if self.results.count():
+            self.results.setCurrentRow(0)
+
+    def search(self) -> None:
+        from ..core.media.match import find_movie, find_show
+        from ..core.media.parse import MediaGuess
+        from ..core.media import tmdb as tmdb_mod
+        from ..core.media.tmdb import TMDBError
+
+        kind = self.kind.currentData()
+        guess = MediaGuess(kind=kind, title=self.query.text().strip(), year=self.year.value() or None)
+        QGuiApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            t = tmdb_mod.client_for(self.config)
+            try:
+                found = find_movie(t, guess) if kind == "movie" else find_show(t, guess)
+                for m in found:
+                    m.poster_file = t.poster(m.poster_path)
+            finally:
+                t.close()
+        except TMDBError as exc:
+            QGuiApplication.restoreOverrideCursor()
+            QMessageBox.warning(self, "TMDB", str(exc))
+            return
+        QGuiApplication.restoreOverrideCursor()
+        self._show(found)
+        if not found:
+            self.results.addItem("Nothing found. Try fewer words, or no year.")
+
+    def _ok(self) -> None:
+        it = self.results.currentItem()
+        m = it.data(Qt.UserRole) if it else None
+        if m is None:
+            return
+        self.chosen = m
+        self.accept()
+
+
+class RenamerView(QWidget):
+    applied = Signal()
+
+    def __init__(self, drives_panel, config: Config, open_settings, parent=None):
+        super().__init__(parent)
+        self.drives_panel = drives_panel
+        self.config = config
+        self.open_settings = open_settings
+        self.control: ScanControl | None = None
+
+        intro = QLabel("Finds movies and TV episodes in the ticked drives and folders, matches them on TMDB, "
+                       "and files them as <i>Movies/Title (Year)/Title (Year).mkv</i> and "
+                       "<i>TV Shows/Show (Year)/Season 01/Show (Year) - S01E01 - Title.mkv</i> inside each "
+                       "drive's library folder. Phone and camera videos are left for the photo sorter.")
+        intro.setWordWrap(True)
+        self.find_btn = QPushButton("Find movies && TV")
+        self.find_btn.clicked.connect(self.find)
+        settings = QPushButton("Settings…")
+        settings.clicked.connect(self.open_settings)
+        self.match_btn = QPushButton("Change match…")
+        self.match_btn.clicked.connect(self.change_match)
+        self.stop_btn = QPushButton("Stop")
+        self.stop_btn.clicked.connect(lambda: self.control and self.control.cancel())
+        self.stop_btn.setVisible(False)
+        self.bar = QProgressBar()
+        self.bar.setVisible(False)
+        self.bar.setMaximumWidth(200)
+        top = QHBoxLayout()
+        top.addWidget(self.find_btn)
+        top.addWidget(self.match_btn)
+        top.addWidget(settings)
+        top.addWidget(self.stop_btn)
+        top.addWidget(self.bar)
+        top.addStretch(1)
+        self.status = QLabel()
+        self.status.setWordWrap(True)
+
+        self.preview = PreviewTable(details=details, apply_label="Rename && move",
+                                    thumbnail=lambda m: poster_pixmap(m.info.get("poster_file")), row_height=52)
+        self.preview.apply_requested.connect(self.apply)
+        self.preview.view.doubleClicked.connect(lambda *_: self.change_match())
+
+        lay = QVBoxLayout(self)
+        lay.addWidget(intro)
+        lay.addLayout(top)
+        lay.addWidget(self.status)
+        lay.addWidget(self.preview, 1)
+
+    def _busy(self, on: bool) -> None:
+        self.find_btn.setEnabled(not on)
+        self.match_btn.setEnabled(not on)
+        self.stop_btn.setVisible(on)
+        self.bar.setVisible(on)
+        self.preview.apply_btn.setEnabled(not on and bool(self.preview.model and self.preview.model.plan.active()))
+
+    def find(self) -> None:
+        roots = self.drives_panel.selected_roots()
+        if not roots:
+            self.status.setText("Tick at least one drive or folder on the left first.")
+            return
+        if not self.config.tmdb_key():
+            self.status.setText("Tip: add your TMDB API key in Settings so titles can be looked up.")
+        self.control = ScanControl()
+        job = RenamerJob(roots, self.drives_panel.drives, self.config, self.control)
+        job.signals.progress.connect(self._progress)
+        job.signals.finished.connect(self._found)
+        job.signals.cancelled.connect(lambda: (self._busy(False), self.status.setText("Stopped. Nothing changed.")))
+        job.signals.failed.connect(lambda tb: (self._busy(False), QMessageBox.warning(self, "Error", tb[-3000:])))
+        self._job = job
+        self._busy(True)
+        self.bar.setRange(0, 0)
+        QThreadPool.globalInstance().start(job)
+
+    def _progress(self, phase: str, done: int, total: int, path: str) -> None:
+        if total:
+            self.bar.setRange(0, total)
+            self.bar.setValue(done)
+        self.status.setText(f"{phase}: {done:,}{f' of {total:,}' if total else ''} · {path}")
+
+    def _found(self, plan: Plan, found, warning: str) -> None:
+        self._busy(False)
+        self.preview.set_plan(plan)
+        n = len(plan.moves)
+        sure = len(plan.active())
+        unsure = sum(1 for m in plan.moves if m.info.get("unsure"))
+        msg = f"Found {n} movie/TV file{'s' if n != 1 else ''}: {sure} ready, {unsure} unsure."
+        if found.personal:
+            k = len(found.personal)
+            msg += f" {k} phone/camera video{' was' if k == 1 else 's were'} left for the photo sorter."
+        if warning:
+            msg += f" <span style='color:#c0392b'>{warning}</span>"
+        if any("library folder" in p for m in plan.moves for p in m.problems):
+            msg += " Some drives have no library folder yet: set one in Settings."
+        self.status.setText(msg)
+        self.preview.apply_btn.setEnabled(bool(plan.active()))
+
+    def change_match(self) -> None:
+        row = self.preview.current_row()
+        if row is None:
+            self.status.setText("Select a row first, then Change match.")
+            return
+        plan = self.preview.model.plan
+        move = plan.moves[row]
+        if "item" not in move.info:
+            return
+        if not self.config.tmdb_key():
+            QMessageBox.information(self, "TMDB key needed", "Add your TMDB API key in Settings first.")
+            return
+        dlg = MatchDialog(move, self.config, self)
+        if dlg.exec() != QDialog.Accepted or dlg.chosen is None:
+            return
+        from ..core.media import tmdb as tmdb_mod
+        from ..core.media.tmdb import TMDBError
+
+        QGuiApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            t = tmdb_mod.client_for(self.config)
+            try:
+                rows = renamer.rematch(plan, row, dlg.chosen, t, self.drives_panel.drives, self.config,
+                                       whole_show=dlg.whole_show.isChecked())
+                poster = t.poster(dlg.chosen.poster_path)
+            finally:
+                t.close()
+        except TMDBError as exc:
+            QGuiApplication.restoreOverrideCursor()
+            QMessageBox.warning(self, "TMDB", str(exc))
+            return
+        QGuiApplication.restoreOverrideCursor()
+        for r in rows:
+            plan.moves[r].info["poster_file"] = poster
+        self.preview.model.refresh()
+        self.preview._update_summary()
+        self.status.setText(f"Updated {len(rows)} row{'s' if len(rows) != 1 else ''}.")
+
+    def apply(self, plan: Plan) -> None:
+        n = len(plan.active())
+        if QMessageBox.question(self, "Rename & move", f"Rename and move {n} file{'s' if n != 1 else ''} now?\n\n"
+                                "You can undo the whole batch from History.") != QMessageBox.Yes:
+            return
+        self.control = ScanControl()
+        job = ApplyJob(plan, self.control)
+        job.signals.progress.connect(lambda i, n, p: self._progress("Renaming", i, n, p))
+        job.signals.finished.connect(self._applied)
+        job.signals.failed.connect(lambda tb: (self._busy(False), QMessageBox.warning(self, "Error", tb[-3000:])))
+        self._job = job
+        self._busy(True)
+        QThreadPool.globalInstance().start(job)
+
+    def _applied(self, report) -> None:
+        self._busy(False)
+        msg = f"Renamed {report.done} file{'s' if report.done != 1 else ''}. Undo any time from History."
+        if report.failed:
+            msg += f" {len(report.failed)} left alone: " + "; ".join(
+                f"{p.split('/')[-1]}: {why}" for p, why in report.failed[:5])
+        self.preview.set_plan(None)
+        self.status.setText(msg)
+        self.applied.emit()

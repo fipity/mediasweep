@@ -24,8 +24,8 @@ Scans only ever read files.
 | 1 | Drive detection, scanning, exact duplicates | ✅ done |
 | 2 | Safe trashing (per-drive Trash, last-copy guard, log, restore) | ✅ done |
 | 3 | Shared preview / apply / undo engine | ✅ done |
-| 4 | Movie & TV detection + TMDB + renaming | next |
-| 5 | Subtitles, folders, junk clean-up | planned |
+| 4 | Movie & TV detection + TMDB + renaming | ✅ done |
+| 5 | Subtitles, folders, junk clean-up | next |
 | 6 | Photo & video sorter (dates, GPS + time events, offline places, map) | planned |
 | 7 | Similar photos, same movie in different quality | planned |
 | 8 | .deb packaging, screenshots, demo | planned |
@@ -86,6 +86,27 @@ Scans only ever read files.
 - **Tools → Move files to a folder…** uses the engine directly: move a folder's
   files to another folder or drive, with the full preview and undo.
 
+### Movies & TV renamer
+
+- **Find movies && TV** looks through the ticked drives and folders, works out
+  what each video is from its name (and its folder's name) with guessit, and
+  looks it up on TMDB. Phone and camera videos (`VID_…`, `PXL_…`, `GOPR…`,
+  dated names) are left alone for the photo sorter; sample clips are skipped.
+- Each file gets a poster and a match score. Good matches are ticked; unsure
+  ones (two similar candidates, a different year) are left unticked for you to
+  check. **Change match…** (or double-click) searches TMDB yourself; for TV, the
+  pick applies to every episode of that show.
+- Plex/Jellyfin names:
+  - `Movies/The Matrix (1999)/The Matrix (1999).mkv` (multi-part: `… - pt1.mkv`)
+  - `TV Shows/Breaking Bad (2008)/Season 01/Breaking Bad (2008) - S01E01 - Pilot.mkv`
+  - multi-episode `S02E01-E02 - The Dundies & Sexual Harassment`, specials in `Season 00`.
+- Files move into the **library folder chosen for their own drive** (File →
+  Settings → Library folders), so a rename never copies between drives. Names
+  are fixed for FAT32/exFAT/NTFS (`Mission: Impossible` → `Mission - Impossible`).
+- Apply, then undo from History, like every other change.
+- TMDB answers and posters are cached in `~/.cache/mediasweep/`, so a second
+  look-up of the same folder is instant and works offline.
+
 ## Install (development)
 
 ```bash
@@ -102,16 +123,21 @@ See [docs/SETUP.md](docs/SETUP.md) for system packages and configuration. A
 ## Configuration
 
 Settings live in `~/.config/mediasweep/config.toml` (readable only by you).
-The TMDB API key (needed from Phase 4) goes there via the Settings screen, or in
+The TMDB API key goes there via **File → Settings** (with a Test button), or in
 a `.env` file for development (see `.env.example`). Never commit a real key.
 
 ## Privacy
 
-- Everything runs locally. The only planned network calls are to TMDB (movie
-  and TV lookups) and, only if you turn them on, OpenStreetMap map tiles.
+- Everything runs locally. The only network calls are to TMDB (movie and TV
+  lookups: a title and year, or a TMDB id, and posters) and, only if you turn
+  them on, OpenStreetMap map tiles. Nothing about your files' locations is sent.
 - Photo GPS coordinates are never sent anywhere. Place names are worked out
   offline.
 
 ## Licence
 
 MIT. See [LICENSE](LICENSE).
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
+Movie and TV information and posters come from
+[The Movie Database (TMDB)](https://www.themoviedb.org/).

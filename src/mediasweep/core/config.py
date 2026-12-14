@@ -41,9 +41,14 @@ class Config:
     # Duplicates
     default_keep_rule: str = "oldest"
     preferred_drive_uuid: str = ""
-    # Later phases (kept here so the file format is stable)
+    # Movie & TV renamer
     tmdb_api_key: str = ""
     metadata_language: str = "en-AU"
+    # drive UUID -> library folder on that drive (path relative to the drive, "" = drive root)
+    library_roots: dict[str, str] = field(default_factory=dict)
+    movies_folder: str = "Movies"
+    tv_folder: str = "TV Shows"
+    # Later phases (kept here so the file format is stable)
     similarity_threshold: int = 8
     event_gap_hours: float = 6.0
     event_distance_km: float = 5.0
@@ -63,10 +68,12 @@ class Config:
             for k, v in raw.items():
                 if k in known:
                     setattr(cfg, k, v)
-        env_key = os.environ.get("TMDB_API_KEY") or _dotenv().get("TMDB_API_KEY")
-        if env_key and not cfg.tmdb_api_key:
-            cfg.tmdb_api_key = env_key
         return cfg
+
+    def tmdb_key(self) -> str:
+        """The key from Settings, else TMDB_API_KEY from the environment or a dev .env.
+        (An environment key is used but never written into config.toml.)"""
+        return self.tmdb_api_key or os.environ.get("TMDB_API_KEY") or _dotenv().get("TMDB_API_KEY", "")
 
     def save(self) -> None:
         p = self.path()

@@ -118,3 +118,60 @@ class ApplyJob(QRunnable):
         finally:
             if history:
                 history.close()
+
+
+class RenamerSignals(QObject):
+    progress = Signal(str, int, int, str)  # phase, done, total, path
+    finished = Signal(object, object, str)  # Plan, FindResult, warning
+    cancelled = Signal()
+    failed = Signal(str)
+
+
+class RenamerJob(QRunnable):
+    """Find videos, look them up on TMDB, fetch posters, build the rename Plan."""
+
+    def __init__(self, roots, drives, config, control: ScanControl):
+        super().__init__()
+        self.setAutoDelete(True)
+        self.roots, self.drives, self.config, self.control = roots, drives, config, control
+        self.signals = RenamerSignals()
+
+    def run(self) -> None:
+        from ..core.media import renamer
+        from ..core.media import tmdb as tmdb_mod
+        from ..core.media.tmdb import TMDBError
+
+        tmdb = None
+        try:
+            found = renamer.find_videos(
+                self.roots, self.drives, self.config.excluded, self.control,
+                lambda p: self.signals.progress.emit("Looking for videos", p.files, 0, p.current))
+            warning = ""
+            try:
+                tmdb = tmdb_mod.client_for(self.config)
+                renamer.lookup(found.items, tmdb, self.control,
+                               lambda i, n, p: self.signals.progress.emit("Looking up on TMDB", i, n, p))
+                posters = {i.match.poster_path for i in found.items if i.match and i.match.poster_path}
+                for n, pp in enumerate(sorted(posters)):
+                    self.control.checkpoint()
+                    self.signals.progress.emit("Fetching posters", n, len(posters), pp)
+                    tmdb.poster(pp)
+            except TMDBError as exc:
+                warning = str(exc)
+                for i in found.items:
+                    if i.match is None and not i.error:
+                        i.error = warning
+            plan = renamer.build_plan(found.items, self.drives, self.config)
+            if tmdb:
+                for m in plan.moves:
+                    match = m.info.get("match")
+                    if match and match.poster_path:
+                        m.info["poster_file"] = tmdb.poster(match.poster_path)
+            self.signals.finished.emit(plan, found, warning)
+        except Cancelled:
+            self.signals.cancelled.emit()
+        except Exception:
+            self.signals.failed.emit(traceback.format_exc())
+        finally:
+            if tmdb:
+                tmdb.close()
