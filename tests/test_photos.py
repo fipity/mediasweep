@@ -12,7 +12,8 @@ from conftest import make_drive, write
 from mediasweep.core.executor import apply_plan, undo_batch
 from mediasweep.core.history import History
 from mediasweep.core.photos import sorter
-from mediasweep.core.photos.events import Home, Item, Member, km, make_item, pair_files, split_events
+from mediasweep.core.photos.events import (EventEdits, Home, Item, Member, km, make_item, pair_files,
+                                           split_events)
 from mediasweep.core.photos.metadata import (EXIF, FILENAME, MTIME, VIDEO, Meta, MetaReader, choose_date,
                                              date_from_name, meta_from_exiftool)
 from mediasweep.core.photos.places import Places
@@ -114,6 +115,48 @@ def test_home_area_joins_trip_days_only():
     assert [(e.folder, len(e.items), e.days) for e in events] == [
         ("2024-01-05 Trip", 3, 3), ("2024-02-01 Home", 1, 1), ("2024-02-02 Home", 1, 1)]
     assert len(split_events(trip, 6, 5, home=None, place_of=place)) == 3  # no home set: no joining
+
+
+def test_event_edits_rename_merge_split_survive_sliders():
+    def place(la, lo):
+        return "Home" if km(la, lo, *HOME) < 10 else "Trip"
+    items = [_item("2024-01-05T09:00:00", HOME), _item("2024-01-05T10:00:00", HOME),
+             _item("2024-01-05T18:00:00", HOME),   # 8 h later: a new event with a 6 h gap
+             _item("2024-01-06T10:00:00", TRIP), _item("2024-01-06T11:00:00", TRIP_B)]
+    edits = EventEdits()
+    events = split_events(items, 6, 5, place_of=place, edits=edits)
+    assert [len(e.items) for e in events] == [2, 1, 2]
+    edits.merge(events[0:2])
+    edits.split(items[4])
+    edits.rename(split_events(items, 6, 5, place_of=place, edits=edits)[1], "Lake Fake")
+    for gap in (6, 1, 48):   # edits stick whatever the slider says
+        events = split_events(items, gap, 5, place_of=place, edits=edits)
+        assert [len(e.items) for e in events] == [3, 1, 1], gap
+        assert [e.place for e in events] == ["Home", "Lake Fake", "Trip"]
+        assert [e.renamed for e in events] == [False, True, False]
+    # home joining doesn't undo a split
+    events = split_events(items, 6, 5, Home(*HOME, radius_km=10), place, edits)
+    assert [len(e.items) for e in events] == [3, 1, 1]
+    edits.rename(events[1], "")   # empty: back to the automatic name
+    assert split_events(items, 6, 5, place_of=place, edits=edits)[1].place == "Trip"
+
+
+def test_duplicates_marked_against_library_and_batch(photos, tmp_path):
+    d, root, reader = photos
+    library = root / "Library"
+    write(library / "2024" / "x" / "old.jpg", "a.jpg")          # same bytes as Camera/a.jpg
+    write(root / "Camera" / "again" / "c-copy.jpg", "c.jpg")     # same bytes as Camera/c.jpg
+    found = sorter.find_media([str(root / "Camera")], [d], reader, library=str(library))
+    assert sorter.mark_duplicates(found, str(library), [d]) == 2
+    dup = {os.path.basename(i.path): i.duplicate_of for i in found.items if i.duplicate_of}
+    assert dup == {"a.jpg": str(library / "2024" / "x" / "old.jpg"), "c-copy.jpg": str(root / "Camera" / "c.jpg")}
+    events = split_events(found.items, 6, 5)
+    plan = sorter.build_sort_plan(events, str(library), [d])
+    rows = {os.path.basename(m.src): m for m in plan.moves}
+    assert not rows["a.jpg"].checked and "already in your library" in rows["a.jpg"].problems[0]
+    assert not rows["c-copy.jpg"].checked and "sorted once" in rows["c-copy.jpg"].problems[0]
+    assert rows["c.jpg"].checked and rows["c.CR2"].checked and rows["b.jpg"].checked
+    assert (library / "2024" / "x" / "old.jpg").read_text() == "a.jpg"   # read-only
 
 
 # --- offline places -------------------------------------------------------------------

@@ -51,6 +51,7 @@ class Item:
     gps_ok: bool = False       # usable for this split (jumps removed)
     gps_base: bool = False     # plausible and accurate enough
     drive_uuid: str = ""
+    duplicate_of: str = ""     # an identical file already in the library or earlier in this batch
 
     @property
     def main(self) -> Member:
@@ -71,6 +72,7 @@ class Event:
     place: str = ""
     lat: float | None = None
     lon: float | None = None
+    renamed: bool = False
     _n: int = 0
 
     @property
@@ -205,6 +207,31 @@ def drop_jumps(items: list[Item], distance_km: float) -> None:
 
 
 @dataclass
+class EventEdits:
+    """The user's changes, tied to photos (not event numbers) so they survive moving the sliders."""
+    names: dict[str, str] = field(default_factory=dict)  # item path -> place name for its event
+    breaks: set[str] = field(default_factory=set)        # an event always starts at this item
+    joins: set[str] = field(default_factory=set)         # this item never starts an event
+
+    def rename(self, event: "Event", name: str) -> None:
+        for it in event.items:
+            self.names.pop(it.path, None)
+        if name.strip():  # empty = back to the automatic name
+            self.names[event.items[0].path] = name.strip()
+
+    def merge(self, events: list["Event"]) -> None:
+        """Join consecutive events into one."""
+        for e in events[1:]:
+            self.joins.add(e.items[0].path)
+            self.breaks.discard(e.items[0].path)
+
+    def split(self, item: "Item") -> None:
+        """Start a new event at this item."""
+        self.breaks.add(item.path)
+        self.joins.discard(item.path)
+
+
+@dataclass
 class Home:
     lat: float
     lon: float
@@ -212,7 +239,7 @@ class Home:
 
 
 def split_events(items: list[Item], gap_hours: float, distance_km: float, home: Home | None = None,
-                 place_of=None) -> list[Event]:
+                 place_of=None, edits: EventEdits | None = None) -> list[Event]:
     """place_of(lat, lon) -> str names each event; used for the home-area joining too."""
     items = sorted(items, key=lambda i: (i.taken, i.path))
     for i in items:
@@ -221,21 +248,37 @@ def split_events(items: list[Item], gap_hours: float, distance_km: float, home: 
     gap = timedelta(hours=gap_hours)
     events: list[Event] = []
     cur: Event | None = None
+    edits = edits or EventEdits()
     for it in items:
         if cur is not None:
-            too_late = it.taken - cur.end > gap
-            too_far = it.gps_ok and cur.lat is not None and km(it.lat, it.lon, cur.lat, cur.lon) > distance_km
-            if too_late or too_far:
+            if it.path in edits.breaks:
                 cur = None
+            elif it.path not in edits.joins:
+                too_late = it.taken - cur.end > gap
+                too_far = it.gps_ok and cur.lat is not None and km(it.lat, it.lon, cur.lat, cur.lon) > distance_km
+                if too_late or too_far:
+                    cur = None
         if cur is None:
             cur = Event()
             events.append(cur)
         cur.add(it)
+    if home is not None:
+        events = _join_trips(events, home, distance_km, place_of, edits)
     for e in events:
         if place_of and e.lat is not None:
             e.place = place_of(e.lat, e.lon) or ""
-    if home is None:
-        return events
+        e.renamed = False
+        for it in e.items:  # a name the user gave wins (even after merging)
+            if it.path in edits.names:
+                e.place, e.renamed = edits.names[it.path], True
+                break
+    return events
+
+
+def _join_trips(events: list[Event], home: Home, distance_km: float, place_of, edits: EventEdits) -> list[Event]:
+    def place(e: Event) -> str:
+        return (place_of(e.lat, e.lon) or "") if (place_of and e.lat is not None) else ""
+
 
     def away(e: Event) -> bool:
         return e.lat is not None and km(e.lat, e.lon, home.lat, home.lon) > home.radius_km
@@ -244,7 +287,8 @@ def split_events(items: list[Item], gap_hours: float, distance_km: float, home: 
     for e in events:
         prev = joined[-1] if joined else None
         if (prev and away(prev) and away(e) and e.start - prev.end <= JOIN_GAP
-                and ((prev.place and prev.place == e.place) or km(prev.lat, prev.lon, e.lat, e.lon) <= distance_km)):
+                and e.items[0].path not in edits.breaks
+                and ((place(prev) and place(prev) == place(e)) or km(prev.lat, prev.lon, e.lat, e.lon) <= distance_km)):
             for it in e.items:
                 prev.add(it)
         else:

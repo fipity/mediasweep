@@ -198,14 +198,19 @@ class PhotoScanJob(QRunnable):
 
     def run(self) -> None:
         from ..core.photos.metadata import MetaReader
-        from ..core.photos.sorter import find_media
+        from ..core.photos.sorter import find_media, mark_duplicates
 
         reader = MetaReader()
+        cache = None
         try:
             res = find_media(
                 self.roots, self.drives, reader, self.config.excluded, self.library, self.control,
                 lambda p: self.signals.progress.emit("Looking for photos & videos", p.files, 0, p.current),
                 lambda i, n: self.signals.progress.emit("Reading dates and GPS", i, n, ""))
+            if self.config.photo_skip_duplicates and res.items:
+                cache = HashCache()
+                mark_duplicates(res, self.library, self.drives, cache, self.control,
+                                lambda p: self.signals.progress.emit("Checking for duplicates", p.files, 0, p.current))
             self.signals.finished.emit(res)
         except Cancelled:
             self.signals.cancelled.emit()
@@ -213,6 +218,8 @@ class PhotoScanJob(QRunnable):
             self.signals.failed.emit(traceback.format_exc())
         finally:
             reader.close()
+            if cache is not None:
+                cache.close()
 
 
 class PlacesDownloadSignals(QObject):

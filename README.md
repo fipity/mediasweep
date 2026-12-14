@@ -27,8 +27,8 @@ Scans only ever read files.
 | 4 | Movie & TV detection + TMDB + renaming | ✅ done |
 | 5 | Subtitles, folders, junk clean-up | ✅ done |
 | 6a | Photo & video sorter: dates, pairing, events, offline places, sliders | ✅ done |
-| 6b | Photo sorter: map, edit/merge/split events, duplicate check first | next |
-| 7 | Similar photos, same movie in different quality | planned |
+| 6b | Photo sorter: map, edit/merge/split events, duplicate check first | ✅ done |
+| 7 | Similar photos, same movie in different quality | next |
 | 8 | .deb packaging, screenshots, demo | planned |
 
 ## Features so far
@@ -143,6 +143,16 @@ Scans only ever read files.
 - **Place names are offline**: a one-time download of ABS suburbs (Australia)
   and GeoNames towns (elsewhere). Your photos' locations never leave the
   computer.
+- **Fix the grouping by hand**: rename an event (double-click it), select two
+  or more events and **Merge**, or pick a photo and **Split here**. Your edits
+  stick when you move the sliders.
+- **Exact copies are left alone**: a photo that is byte-for-byte the same as
+  one already in your library (or another one in the same batch) is shown but
+  not moved. Untick *Leave exact copies alone* to sort them anyway.
+- **Map** tab: each event is a dot; click one to select it. The map is a plain
+  offline grid unless you turn on *Online map tiles*. Then OpenStreetMap
+  pictures are downloaded (asked first, off by default): the tile server can
+  see which area you're looking at, but never your photos or their GPS data.
 
 ## Install (development)
 
@@ -167,7 +177,8 @@ a `.env` file for development (see `.env.example`). Never commit a real key.
 
 - Everything runs locally. The only network calls are to TMDB (movie and TV
   lookups: a title and year, or a TMDB id, and posters) and, only if you turn
-  them on, OpenStreetMap map tiles. Nothing about your files' locations is sent.
+  them on, OpenStreetMap map tiles (a request names only a map square, like
+  `14/15086/10241.png`; tiles are cached in `~/.cache/mediasweep/tiles`).
 - Photo GPS coordinates are never sent anywhere. Place names are worked out
   offline.
 
@@ -178,6 +189,7 @@ MIT. See [LICENSE](LICENSE).
 This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 Place names: Suburbs and Localities 2021 © Australian Bureau of Statistics,
-and [GeoNames](https://www.geonames.org/), both CC BY 4.0.
+and [GeoNames](https://www.geonames.org/), both CC BY 4.0. Online map tiles ©
+[OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
 Movie and TV information and posters come from
 [The Movie Database (TMDB)](https://www.themoviedb.org/).

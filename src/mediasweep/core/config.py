@@ -57,6 +57,8 @@ class Config:
     event_gap_hours: float = 6.0
     event_distance_km: float = 5.0
     home_area: dict = field(default_factory=dict)  # {"name", "lat", "lon", "radius_km"}; empty = not set
+    photo_skip_duplicates: bool = True  # exact copies (of the library or each other) are left where they are
+    map_tiles_online: bool = False      # OpenStreetMap tiles: opt-in, the tile server sees the viewed area
     # Later phases (kept here so the file format is stable)
     similarity_threshold: int = 8
 

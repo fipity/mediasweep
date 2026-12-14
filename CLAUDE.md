@@ -68,12 +68,14 @@ src/mediasweep/
                          choose_date (EXIF > video UTC->local > filename > mtime; last two "guessed")
     photos/events.py     pair_files (RAW+JPEG, sidecars incl. X.CR2.xmp, Live Photo .mov / ContentIdentifier),
                          make_item, split_events (gap OR distance from running centre; drop_jumps; home joining
-                         <= 36 h when both away and same place), km()
+                         <= 36 h when both away and same place), km(); EventEdits (names/breaks/joins keyed by
+                         item path, so renames/merges/splits survive slider changes)
     photos/places.py     offline geocoder: places.db (ABS SAL polygons in R-tree + GeoNames cities500 grid);
                          import_abs_sal (pyshp), import_geonames, name_for, search; download() plain GET
     photos/sorter.py     find_media (skips hidden/snap/code projects/library; videos only if camera-like),
-                         build_sort_plan (Year/YYYY-MM-DD Place/stamp[_NN].ext, group = event folder),
-                         prepare_apply (companions follow their main file)
+                         mark_duplicates (exact copies of the library or earlier batch items -> blockers),
+                         build_sort_plan (Year/YYYY-MM-DD Place/stamp[_NN].ext, group = event index,
+                         info.folder = event folder), prepare_apply (companions follow their main file)
     history.py           history.db (batches, ops: pending->done/failed/skipped/restored, paths relative
                          to drive UUID) + plain-text logs/; write-ahead so crashes can be reconciled
   ui/                    PySide6 only
@@ -88,8 +90,10 @@ src/mediasweep/
     renamer_view.py      Movies & TV tab (RenamerJob -> PreviewTable with poster thumbnails), MatchDialog
     settings_dialog.py   File > Settings: TMDB key (+Test), language, library folder per drive, folder names,
                          Photos tab: home area (offline place search or lat,lon) + radius
-    photos_view.py       Photos & Videos tab: PhotoScanJob, event list (folders) + PreviewTable(set_group),
-                         gap/distance sliders re-split live, PlacesDialog (one-time download), Sort
+    photos_view.py       Photos & Videos tab: PhotoScanJob (+ duplicate check), event list (one row per event;
+                         Rename/Merge/Split here/Reset) + Files|Map tabs, sliders re-split live, PlacesDialog, Sort
+    map_view.py          QGraphicsView map: offline lat/lon grid by default; OSM tiles only after a Yes
+                         (config.map_tiles_online), z/x/y only, 2 at a time, cached in cache/tiles
     workers.py           QRunnable wrappers; signals carry results back to the UI thread
 tests/                   pytest; conftest isolates XDG dirs, provides make_drive/present/write
 ```
@@ -168,5 +172,8 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - **Phase 6a done**: dates, pairing, events, home area, offline places (download on request), sliders,
   sort plan with bursts, Photos & Videos tab. mtime-only dates never ticked. 172 tests (+1 needs exiftool)
   + 6 fs. exiftool not yet installed on the owner's laptop (tests mock it).
-- **Next: Phase 6b**: map (own QGraphicsView OSM tiles, online tiles OFF by default + warning), rename/merge/
-  split events in the preview, run the duplicate check before sorting, video thumbnails (ffmpeg).
+- **Phase 6b done**: map tab (offline grid, opt-in OSM tiles with warning), rename/merge/split events (edits
+  survive sliders), exact-duplicate check before sorting (vs library and within the batch, rows blocked).
+  178 tests + 6 fs. Video thumbnails (ffmpeg) deferred: ffmpeg isn't on the owner's laptop yet.
+- **Next: Phase 7**: similar photos (perceptual hash, threshold = config.similarity_threshold) and the same
+  movie in different quality (TMDB id match, keep the best by resolution/codec/size).

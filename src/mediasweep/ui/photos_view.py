@@ -6,19 +6,21 @@ import os
 from collections import Counter
 
 from PySide6.QtCore import QSize, Qt, QThreadPool, Signal
-from PySide6.QtGui import QImageReader, QPixmap
+from PySide6.QtGui import QFont, QImageReader, QPixmap
 from PySide6.QtWidgets import (
-    QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout, QLabel, QMessageBox, QProgressBar,
-    QPushButton, QSlider, QSplitter, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
+    QAbstractItemView, QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout, QInputDialog, QLabel,
+    QMessageBox, QProgressBar, QPushButton, QSlider, QSplitter, QTabWidget, QTreeWidget, QTreeWidgetItem,
+    QVBoxLayout, QWidget,
 )
 
 from ..core.config import Config
 from ..core.drives import drive_for_path
 from ..core.photos import places as pl
 from ..core.photos import sorter
-from ..core.photos.events import Home, split_events
+from ..core.photos.events import EventEdits, Home, split_events
 from ..core.plan import FileMove, Plan
 from ..core.scanner import ScanControl
+from .map_view import MapView
 from .preview_table import PreviewTable
 from .workers import ApplyJob, PhotoScanJob, PlacesDownloadJob
 
@@ -124,6 +126,8 @@ class PhotosView(QWidget):
         self.open_settings = open_settings
         self.control: ScanControl | None = None
         self.found = None
+        self.edits = EventEdits()
+        self._events: list = []
         self.places = pl.Places()
 
         intro = QLabel("Sorts photos and phone/camera videos from the ticked drives and folders into "
@@ -175,20 +179,57 @@ class PhotosView(QWidget):
         sl.addSpacing(16)
         sl.addWidget(self.home_label)
         sl.addWidget(home_btn)
+        sl.addSpacing(16)
+        self.skip_dupes = QCheckBox("Leave exact copies alone")
+        self.skip_dupes.setToolTip("Photos/videos that are byte-for-byte copies of one already in the library "
+                                   "(or of another one being sorted) stay where they are.\n"
+                                   "Takes effect the next time you click Find.")
+        self.skip_dupes.setChecked(config.photo_skip_duplicates)
+        self.skip_dupes.toggled.connect(self._skip_dupes_toggled)
+        sl.addWidget(self.skip_dupes)
         sl.addStretch(1)
 
         self.status = QLabel()
         self.status.setWordWrap(True)
         self.events = QTreeWidget()
-        self.events.setHeaderLabels(["Event folder", "Files", "Days"])
+        self.events.setHeaderLabels(["Event", "Files", "Days"])
         self.events.setRootIsDecorated(False)
+        self.events.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.events.currentItemChanged.connect(self._event_selected)
+        self.events.itemSelectionChanged.connect(self._edit_buttons)
+        self.events.itemDoubleClicked.connect(lambda it, _c: self.rename_event())
+        self.rename_btn = QPushButton("Rename…")
+        self.rename_btn.setToolTip("Change the place name of the selected event (double-click works too)")
+        self.rename_btn.clicked.connect(self.rename_event)
+        self.merge_btn = QPushButton("Merge")
+        self.merge_btn.setToolTip("Join the selected events (and any between them) into one event")
+        self.merge_btn.clicked.connect(self.merge_events)
+        self.split_btn = QPushButton("Split here")
+        self.split_btn.setToolTip("Start a new event at the photo selected in the list on the right")
+        self.split_btn.clicked.connect(self.split_event)
+        self.undo_edits_btn = QPushButton("Reset")
+        self.undo_edits_btn.setToolTip("Forget your renames, merges and splits")
+        self.undo_edits_btn.clicked.connect(self.reset_edits)
+        eb = QHBoxLayout()
+        for b in (self.rename_btn, self.merge_btn, self.split_btn, self.undo_edits_btn):
+            eb.addWidget(b)
+        left = QWidget()
+        ll = QVBoxLayout(left)
+        ll.setContentsMargins(0, 0, 0, 0)
+        ll.addWidget(self.events, 1)
+        ll.addLayout(eb)
+
         self.preview = PreviewTable(details=details, apply_label="Sort", thumbnail=thumbnail, row_height=52)
         self.preview.apply_requested.connect(self.apply)
+        self.map = MapView(config)
+        self.map.event_clicked.connect(self._map_clicked)
+        self.tabs = QTabWidget()
+        self.tabs.addTab(self.preview, "Files")
+        self.tabs.addTab(self.map, "Map")
         split = QSplitter()
-        split.addWidget(self.events)
-        split.addWidget(self.preview)
-        split.setSizes([320, 1000])
+        split.addWidget(left)
+        split.addWidget(self.tabs)
+        split.setSizes([360, 1000])
 
         lay = QVBoxLayout(self)
         lay.addWidget(intro)
@@ -198,6 +239,7 @@ class PhotosView(QWidget):
         lay.addWidget(split, 1)
         self._sliders(save=False)
         self.refresh_settings()
+        self._edit_buttons()
 
     # --- settings-dependent labels -----------------------------------------------
 
@@ -292,6 +334,7 @@ class PhotosView(QWidget):
     def _found(self, found) -> None:
         self._busy(False)
         self.found = found
+        self.edits = EventEdits()
         self.regroup()
 
     def regroup(self) -> None:
@@ -301,10 +344,16 @@ class PhotosView(QWidget):
         home = Home(h["lat"], h["lon"], h.get("radius_km", 10)) if h.get("lat") is not None else None
         place_of = self.places.name_for if self.places.ready else None
         events = split_events(found.items, self.config.event_gap_hours, self.config.event_distance_km, home,
-                              place_of)
+                              place_of, self.edits)
+        self._events = events
         lib = self.library()
+        cur = self.events.currentItem()
+        keep_sel = cur.data(0, Qt.UserRole + 1) if cur else None  # first photo of the selected event
+        self.events.blockSignals(True)  # old rows point at old event numbers
         self.events.clear()
+        self.events.blockSignals(False)
         if not lib:
+            self.map.set_events([])
             self.preview.set_plan(None)
             self.status.setText(f"Found {len(found.items):,} photos/videos. Choose where to sort them into "
                                 "(Sort into…) to see the preview.")
@@ -316,19 +365,36 @@ class PhotosView(QWidget):
                 m.checked = keep[m.src]
         self.preview.set_plan(plan)
         counts = Counter(m.group for m in plan.moves if m.info.get("role") == "main")
-        days = {}
-        for ev in events:
-            rel = next((m.group for m in plan.moves if m.info.get("event") is ev), None)
-            days[rel] = max(days.get(rel, 0), ev.days)
+        folder_of = {m.group: m.info["folder"] for m in plan.moves}
         everything = QTreeWidgetItem([f"All events ({len(counts)})", f"{sum(counts.values()):,}", ""])
         everything.setData(0, Qt.UserRole, None)
         self.events.addTopLevelItem(everything)
-        for rel in sorted(counts):
-            it = QTreeWidgetItem([rel, f"{counts[rel]:,}", str(days.get(rel, 1))])
-            it.setData(0, Qt.UserRole, rel)
+        select = everything
+        dots = []
+        for i, ev in enumerate(events):
+            g = str(i)
+            if not counts.get(g):
+                continue
+            it = QTreeWidgetItem([folder_of[g].split("/", 1)[-1], f"{counts[g]:,}", str(ev.days)])
+            it.setData(0, Qt.UserRole, g)
+            it.setData(0, Qt.UserRole + 1, ev.items[0].path)
+            it.setToolTip(0, folder_of[g] + ("\n(renamed by you)" if ev.renamed else ""))
+            if ev.renamed:
+                f = QFont(it.font(0))
+                f.setItalic(True)
+                it.setFont(0, f)
             self.events.addTopLevelItem(it)
+            if keep_sel and any(x.path == keep_sel for x in ev.items):
+                select = it
+            if ev.lat is not None:
+                dots.append((i, ev.place or f"{ev.start:%Y-%m-%d}", ev.lat, ev.lon, counts[g]))
         self.events.resizeColumnToContents(0)
-        self.events.setCurrentItem(everything)
+        self.map.set_events(dots)
+        self.events.blockSignals(True)
+        self.events.setCurrentItem(select)
+        self.events.blockSignals(False)
+        self._event_selected(select, None)
+        self._edit_buttons()
         self._summary(found, plan, events)
 
     def _summary(self, found, plan: Plan, events) -> None:
@@ -347,6 +413,10 @@ class PhotosView(QWidget):
             msg += f" {k:,} video{' looks' if k == 1 else 's look'} like movies/TV and {'was' if k == 1 else 'were'} left alone."
         if found.skipped_projects:
             msg += f" {found.skipped_projects:,} file{'s' if found.skipped_projects != 1 else ''} inside code projects skipped."
+        dupes = sum(1 for m in mains if m.info["item"].duplicate_of)
+        if dupes:
+            msg += (f" {dupes:,} exact cop{'y' if dupes == 1 else 'ies'} of photos already in your library "
+                    f"(or sorted once in this batch) will be left where {'it is' if dupes == 1 else 'they are'}.")
         if not found.exiftool:
             msg += (" <span style='color:#c0392b'>exiftool isn't installed, so camera dates and GPS can't be read: "
                     "sudo apt install libimage-exiftool-perl</span>")
@@ -355,7 +425,81 @@ class PhotosView(QWidget):
         self.status.setText(msg)
 
     def _event_selected(self, cur, _prev) -> None:
-        self.preview.set_group(cur.data(0, Qt.UserRole) if cur else None)
+        g = cur.data(0, Qt.UserRole) if cur else None
+        if g is not None and int(g) >= len(self._events):
+            return
+        self.preview.set_group(g)
+        if g is None:
+            self.map.select(None)
+            self.map.fit()
+        else:
+            ev = self._events[int(g)]
+            self.map.select(int(g), [(i.lat, i.lon) for i in ev.items if i.gps_ok])
+
+    def _map_clicked(self, eid: int) -> None:
+        for n in range(self.events.topLevelItemCount()):
+            it = self.events.topLevelItem(n)
+            if it.data(0, Qt.UserRole) == str(eid):
+                self.events.setCurrentItem(it)
+                break
+
+    # --- edits: rename, merge, split --------------------------------------------------------
+
+    def _selected_events(self) -> list[int]:
+        return sorted(int(it.data(0, Qt.UserRole)) for it in self.events.selectedItems()
+                      if it.data(0, Qt.UserRole) is not None)
+
+    def _edit_buttons(self) -> None:
+        sel = self._selected_events()
+        self.rename_btn.setEnabled(len(sel) == 1)
+        self.merge_btn.setEnabled(len(sel) >= 2)
+        self.split_btn.setEnabled(bool(self.preview.model))
+        self.undo_edits_btn.setEnabled(bool(self.edits.names or self.edits.breaks or self.edits.joins))
+
+    def rename_event(self) -> None:
+        sel = self._selected_events()
+        if len(sel) != 1:
+            return
+        ev = self._events[sel[0]]
+        name, ok = QInputDialog.getText(
+            self, "Rename event", f"Place name for the event starting {ev.start:%Y-%m-%d %H:%M}\n"
+            "(leave empty to use the automatic name):", text=ev.place)
+        if ok:
+            self.edits.rename(ev, name)
+            self.regroup()
+
+    def merge_events(self) -> None:
+        sel = self._selected_events()
+        if len(sel) >= 2:
+            self.edits.merge(self._events[sel[0]:sel[-1] + 1])
+            self.regroup()
+
+    def split_event(self) -> None:
+        row = self.preview.current_row()
+        if row is None:
+            self.status.setText("Select a photo in the Files list first: the new event starts at that photo.")
+            return
+        item = self.preview.model.plan.moves[row].info["item"]
+        ev = next(e for e in self._events if item in e.items)
+        if ev.items[0] is item:
+            self.status.setText("That's already the first photo of its event.")
+            return
+        self.edits.split(item)
+        self.regroup()
+
+    def reset_edits(self) -> None:
+        self.edits = EventEdits()
+        self.regroup()
+
+    def _skip_dupes_toggled(self, on: bool) -> None:
+        self.config.photo_skip_duplicates = on
+        self.config.save()
+        if self.found is not None and not on:
+            for it in self.found.items:
+                it.duplicate_of = ""
+            self.regroup()
+        elif self.found is not None and on and not self.found.duplicates_checked:
+            self.status.setText("Click Find photos & videos again to check for exact copies.")
 
     # --- apply -------------------------------------------------------------------------
 
@@ -383,12 +527,16 @@ class PhotosView(QWidget):
 
     def _applied(self, report) -> None:
         self._busy(False)
-        msg = f"Sorted {report.done:,} files. Undo any time from History."
+        msg = f"Sorted {report.done:,} file{'' if report.done == 1 else 's'}. Undo any time from History."
         if report.failed:
             msg += f" {len(report.failed)} left alone: " + "; ".join(
                 f"{p.split('/')[-1]}: {why}" for p, why in report.failed[:5])
         self.found = None
+        self._events = []
+        self.events.blockSignals(True)
         self.events.clear()
+        self.events.blockSignals(False)
+        self.map.set_events([])
         self.preview.set_plan(None)
         self.status.setText(msg)
         self.applied.emit()

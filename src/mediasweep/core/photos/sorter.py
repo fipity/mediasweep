@@ -33,6 +33,8 @@ class PhotoScan:
     skipped_projects: int = 0                                   # files inside code projects
     exiftool: bool = True
     stale_drives: set[str] = field(default_factory=set)
+    entries: dict = field(default_factory=dict)  # path -> FileEntry, for the duplicate check
+    duplicates_checked: bool = False
 
 
 class _ProjectCheck:
@@ -94,12 +96,44 @@ def find_media(roots: list[str], drives: list[Drive], reader: MetaReader, exclud
                 out.skipped_videos.append(e.path)
                 continue
         keep.append(e)
+    out.entries = {e.path: e for e in keep}
     uuid_of = {e.path: e.drive_uuid for e in keep}
     for group in pair_files([(e.path, e.size, e.mtime_ns) for e in keep], metas):
         item = make_item(group, metas, choose_date)
         item.drive_uuid = uuid_of[item.path]
         out.items.append(item)
     return out
+
+
+def mark_duplicates(found: PhotoScan, library: str | None, drives: list[Drive], cache=None,
+                    control: ScanControl | None = None,
+                    progress: Callable[[Progress], None] | None = None) -> int:
+    """Mark items that are exact copies (same bytes) of a file already in the library, or of an
+    earlier item in this batch. Read-only. Returns how many were marked."""
+    from ..dupes.exact import find_exact_duplicates
+
+    control = control or ScanControl()
+    mains = {it.path: it for it in found.items}
+    entries = [found.entries[p] for p in mains if p in found.entries]
+    lib = os.path.normpath(library) if library else None
+    if lib and os.path.isdir(lib):
+        entries += [e for e in scan([lib], drives, [], control, None, min_size=1).entries
+                    if kind_of(e.path) in ("photo", "raw", "video")]
+    for it in found.items:
+        it.duplicate_of = ""
+    result = find_exact_duplicates(entries, drives, cache, control, progress)
+    marked = 0
+    for g in result.groups:
+        paths = [f.path for f in g.files]
+        in_lib = sorted(p for p in paths if lib and p.startswith(lib + "/"))
+        batch = sorted((mains[p] for p in paths if p in mains), key=lambda i: (i.taken, i.path))
+        keeper = in_lib[0] if in_lib else (batch[0].path if batch else None)
+        for it in batch:
+            if it.path != keeper:
+                it.duplicate_of = keeper
+                marked += 1
+    found.duplicates_checked = True
+    return marked
 
 
 def _details(item: Item, role: str) -> str:
@@ -137,6 +171,7 @@ def build_sort_plan(events: list[Event], library: str, drives: list[Drive]) -> P
         rel = f"{ev.start:%Y}/{safe_name(ev.folder, fam)}"
         for it in ev.items:
             by_folder[rel].append((ev, it))
+    index = {id(ev): i for i, ev in enumerate(events)}
     for rel, pairs in by_folder.items():
         folder = os.path.join(library, rel)
         stamps: dict[str, list[Item]] = defaultdict(list)
@@ -155,13 +190,18 @@ def build_sort_plan(events: list[Event], library: str, drives: list[Drive]) -> P
                 ext = os.path.splitext(mem.path)[1].lower()
                 name = base + (mem.sidecar_of_ext if mem.role == "sidecar" else "") + ext
                 fm = make_move(mem.path, os.path.join(folder, safe_name(name, fam)), drives)
-                fm.group = rel
-                fm.info = {"item": it, "event": ev, "role": mem.role, "details": _details(it, mem.role),
+                fm.group = str(index[id(ev)])  # one group per event (events may share a folder)
+                if it.duplicate_of:
+                    where = ("already in your library" if library and it.duplicate_of.startswith(library + "/")
+                             else "sorted once")
+                    fm.blockers = [f"Exact copy of {os.path.basename(it.duplicate_of)} ({where})"]
+                fm.info = {"item": it, "event": ev, "folder": rel, "role": mem.role,
+                           "details": _details(it, mem.role),
                            "main_src": it.path, "thumb": mem.path if mem.role == "main" else None,
                            "unsure": it.source == MTIME}
-                fm.checked = it.source != MTIME
+                fm.checked = it.source != MTIME and not fm.blockers
                 plan.moves.append(fm)
-    plan.moves.sort(key=lambda m: (m.group, m.info["item"].taken, m.info["main_src"], m.info["role"] != "main"))
+    plan.moves.sort(key=lambda m: (m.info["item"].taken, m.info["main_src"], m.info["role"] != "main"))
     return validate(plan)
 
 
