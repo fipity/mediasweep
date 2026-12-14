@@ -24,6 +24,8 @@ from ..scanner import DRIVE_GONE_ERRNOS, DriveGone, FileEntry, Progress, ScanCon
 class DupFile:
     entry: FileEntry
     aliases: list[str] = field(default_factory=list)  # other hard-link paths to the same inode
+    quality: tuple = ()        # similar photos / movie versions: bigger is better ("Keep the best quality")
+    details: str = ""          # e.g. "4032 × 3024" or "2160p · BluRay · 2 h 12 min"
 
     @property
     def path(self) -> str:
@@ -35,10 +37,17 @@ class DupGroup:
     size: int
     full_hash: str
     files: list[DupFile]
+    kind: str = "exact"        # "exact", "similar" (photos) or "versions" (same movie/episode)
+    title: str = ""            # versions: "The Matrix (1999)"
+    note: str = ""             # a warning shown with the group
+    auto_ok: bool = True       # False: "Select duplicates" leaves this group for the user to decide
 
     @property
     def wasted(self) -> int:
-        return self.size * (len(self.files) - 1)
+        if self.kind == "exact":
+            return self.size * (len(self.files) - 1)
+        best = max(self.files, key=lambda f: (f.quality, -len(f.path)))
+        return sum(f.entry.size for f in self.files) - best.entry.size
 
     @property
     def drive_uuids(self) -> set[str]:
@@ -50,6 +59,10 @@ class DupResult:
     groups: list[DupGroup] = field(default_factory=list)
     errors: list[tuple[str, str]] = field(default_factory=list)
     stale_drives: set[str] = field(default_factory=set)
+    kind: str = "exact"
+    similar: "DupResult | None" = None    # filled by the scan job when those searches are on
+    versions: "DupResult | None" = None
+    skipped: int = 0                      # similar: photos that couldn't be read or are too plain
 
     @property
     def total_wasted(self) -> int:

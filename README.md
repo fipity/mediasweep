@@ -28,8 +28,8 @@ Scans only ever read files.
 | 5 | Subtitles, folders, junk clean-up | ✅ done |
 | 6a | Photo & video sorter: dates, pairing, events, offline places, sliders | ✅ done |
 | 6b | Photo sorter: map, edit/merge/split events, duplicate check first | ✅ done |
-| 7 | Similar photos, same movie in different quality | next |
-| 8 | .deb packaging, screenshots, demo | planned |
+| 7 | Similar photos, same movie in different quality | ✅ done |
+| 8 | .deb packaging, screenshots, demo | next |
 
 ## Features so far
 
@@ -66,6 +66,22 @@ Scans only ever read files.
   anything. Works even if a USB stick mounts at a different path.
 - If the app is interrupted mid-batch, the next start works out what actually
   happened to each file.
+- **Similar photos** (tick *Also look for: similar photos*): the same picture
+  resized, re-saved, lightly edited or shot twice in a row. Each photo gets a
+  fingerprint of its shapes (a 64-bit difference hash) and of its colours; both
+  must match. Shows each photo's size in pixels; *Keep the best quality* keeps
+  the largest. Nothing is ticked until you ask, and these aren't identical
+  copies, so look first.
+- **Same movie, different quality** (tick *movie versions*): e.g. a 720p WEB
+  copy next to a 2160p Blu-ray, or an episode twice. Grouped by what the names
+  say (title + year, or show + season + episode). Quality comes from the name
+  and, with exiftool, from the file itself (picture height, length). Groups are
+  left for you to decide, never auto-ticked, when the versions look like
+  different cuts (Extended, Director's Cut, or lengths minutes apart) or when a
+  version's quality is unknown. Hard links (as made by download managers) and
+  multi-part movies (CD1/CD2) are never treated as versions; extras folders are
+  skipped.
+- Both use the same Trash, last-copy guard, History and Undo as exact duplicates.
 
 ### Preview, apply and undo (shared by every tool)
 

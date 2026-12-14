@@ -13,7 +13,7 @@ from .fmt import human_size
 
 
 class ConfirmTrashDialog(QDialog):
-    def __init__(self, plan: TrashPlan, parent=None):
+    def __init__(self, plan: TrashPlan, parent=None, warning: str = ""):
         super().__init__(parent)
         n = plan.total_files
         self.setWindowTitle("Move to Trash")
@@ -24,6 +24,10 @@ class ConfirmTrashDialog(QDialog):
                       "Nothing is deleted: you can put everything back from <b>History</b> "
                       "(or from the Trash in the Files app). At least one copy of every group stays.")
         head.setWordWrap(True)
+        self.warning = QLabel(warning)
+        self.warning.setWordWrap(True)
+        self.warning.setStyleSheet("color: #b35c00; font-weight: bold")
+        self.warning.setVisible(bool(warning))
 
         table = QTableWidget(len(plan.drives), 4)
         table.setHorizontalHeaderLabels(["Drive", "Files", "Space freed", "Goes to"])
@@ -74,6 +78,7 @@ class ConfirmTrashDialog(QDialog):
 
         lay = QVBoxLayout(self)
         lay.addWidget(head)
+        lay.addWidget(self.warning)
         lay.addWidget(table)
         lay.addWidget(note)
         lay.addWidget(QLabel("<b>Files</b>"))

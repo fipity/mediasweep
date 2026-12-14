@@ -1,4 +1,5 @@
-"""Exact duplicates tab: groups, keep rules, manual ticks and a preview pane."""
+"""Duplicate tabs (exact copies, similar photos, same movie in different quality):
+groups, keep rules, manual ticks and a preview pane. One class, three kinds."""
 
 from __future__ import annotations
 
@@ -73,7 +74,7 @@ class PreviewPane(QWidget):
         else:
             self.image.setPixmap(pix)
         lines = [
-            f"<b>{os.path.basename(f.path)}</b>",
+            f"<b>{os.path.basename(f.path)}</b>" + (f" · {f.details}" if f.details else ""),
             f.path,
             f"Drive: {drive_name}",
             f"Size: {human_size(f.entry.size)}" + (f" · {dims}" if dims else ""),
@@ -92,29 +93,46 @@ class PreviewPane(QWidget):
         QDesktopServices.openUrl(QUrl.fromLocalFile(target))
 
 
+TEXTS = {
+    "exact": {"empty": "No exact duplicates found.", "start": "Run a scan to find duplicates.",
+              "rules": ["newest", "oldest", "shortest_path", "drive"]},
+    "similar": {"empty": "No similar photos found.",
+                "start": "Run a scan to find photos that look alike (resized, re-saved or burst shots).",
+                "rules": ["best", "newest", "oldest", "shortest_path", "drive"]},
+    "versions": {"empty": "No movie or episode is there twice in different quality.",
+                 "start": "Run a scan to find the same movie or episode in different quality.",
+                 "rules": ["best", "newest", "oldest", "shortest_path", "drive"]},
+}
+
+
 class ExactDupesView(QWidget):
     selection_changed = Signal(object, object)  # files selected, bytes freed (can pass 2 GiB)
     trash_requested = Signal()
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, kind: str = "exact"):
         super().__init__(parent)
+        self.kind = kind
         self.result: DupResult | None = None
         self.drives: dict[str, Drive] = {}
         self.drive_names: dict[str, str] = {}
         self.selected: set[str] = set()
         self._group_of: dict[str, DupGroup] = {}
 
-        self.summary = QLabel("Run a scan to find duplicates.")
+        self.summary = QLabel(TEXTS[kind]["start"])
+        self.summary.setWordWrap(True)
         self.rule = QComboBox()
-        for key, label in KEEP_RULES.items():
-            self.rule.addItem(label, key)
+        for key in TEXTS[kind]["rules"]:
+            self.rule.addItem(KEEP_RULES[key], key)
         self.rule_drive = QComboBox()
         self.rule_drive.setToolTip("Drive whose copy is kept")
         self.rule.currentIndexChanged.connect(
             lambda: self.rule_drive.setVisible(self.rule.currentData() == "drive"))
         self.rule_drive.setVisible(False)
-        apply_btn = QPushButton("Select duplicates")
-        apply_btn.setToolTip("Tick every copy except the one the rule keeps. You can change any tick by hand.")
+        apply_btn = QPushButton("Select duplicates" if kind == "exact" else "Tick all but one")
+        apply_btn.setToolTip("Tick every copy except the one the rule keeps. You can change any tick by hand."
+                             if kind == "exact" else
+                             "In each group, tick everything except the one the rule keeps. Groups marked ⚠ "
+                             "are left for you.\nThese are not identical copies: look before you trash.")
         apply_btn.clicked.connect(self.apply_rule)
         clear_btn = QPushButton("Clear ticks")
         clear_btn.clicked.connect(self.clear_selection)
@@ -127,7 +145,9 @@ class ExactDupesView(QWidget):
         top.addWidget(clear_btn)
 
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(["Name", "Folder", "Drive", "Size", "Modified"])
+        self.tree.setHeaderLabels(["Name", "Folder", "Drive", "Size", "Modified"] if kind == "exact" else
+                                  ["Name", "Folder", "Drive", "Size", "Modified",
+                                   "Picture" if kind == "similar" else "Quality"])
         self.tree.setUniformRowHeights(True)
         self.tree.setAlternatingRowColors(True)
         self.tree.setTextElideMode(Qt.ElideMiddle)
@@ -193,26 +213,38 @@ class ExactDupesView(QWidget):
             self.tree.blockSignals(False)
             return
         grey = QBrush(QColor("#888888"))
+        cols = self.tree.columnCount()
         for g in r.groups:
             n = len(g.files)
             drives = ", ".join(sorted(self.drive_names.get(u, u) for u in g.drive_uuids))
-            gi = QTreeWidgetItem([f"{n} copies · {human_size(g.size)} each · {human_size(g.wasted)} wasted",
-                                  "", drives, "", ""])
+            if g.kind == "exact":
+                label = f"{n} copies · {human_size(g.size)} each · {human_size(g.wasted)} wasted"
+            elif g.kind == "similar":
+                label = f"{n} similar photos · {human_size(g.wasted)} to gain"
+            else:
+                label = f"{g.title} · {n} versions · {human_size(g.wasted)} to gain"
+            if g.note:
+                label = "⚠ " + label
+            gi = QTreeWidgetItem([label, g.note, drives] + [""] * (cols - 3))
             font = gi.font(0)
             font.setBold(True)
             gi.setFont(0, font)
+            if g.note:
+                gi.setToolTip(0, g.note)
+                gi.setForeground(1, QBrush(QColor("#b35c00")))
             gi.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
             for f in g.files:
                 stale = r.is_stale(f)
                 name = os.path.basename(f.path) + (f"  (+{len(f.aliases)} hard link)" if f.aliases else "")
                 ci = QTreeWidgetItem([name, os.path.dirname(f.entry.relpath) or "/",
                                       self.drive_names.get(f.entry.drive_uuid, f.entry.drive_uuid),
-                                      human_size(f.entry.size), human_time(f.entry.mtime_ns)])
+                                      human_size(f.entry.size), human_time(f.entry.mtime_ns)]
+                                     + ([f.details] if cols > 5 else []))
                 ci.setData(0, ROLE_FILE, f)
                 ci.setToolTip(0, f.path)
                 if stale:
                     ci.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
-                    for c in range(5):
+                    for c in range(cols):
                         ci.setForeground(c, grey)
                     ci.setToolTip(0, f.path + "\n(drive unplugged: out of date)")
                 else:
@@ -221,9 +253,10 @@ class ExactDupesView(QWidget):
                 gi.addChild(ci)
             self.tree.addTopLevelItem(gi)
             gi.setExpanded(True)
-        self.tree.resizeColumnToContents(0)
-        self.tree.setColumnWidth(0, min(self.tree.columnWidth(0), 320))
-        self.tree.setColumnWidth(1, 300)
+        for c in range(cols):
+            self.tree.resizeColumnToContents(c)
+        self.tree.setColumnWidth(0, min(self.tree.columnWidth(0), 320 if self.kind == "exact" else 420))
+        self.tree.setColumnWidth(1, 300 if self.kind == "exact" else min(self.tree.columnWidth(1), 240))
         self.tree.blockSignals(False)
         self._update_summary()
 
@@ -233,12 +266,17 @@ class ExactDupesView(QWidget):
             return
         self.trash_btn.setEnabled(bool(self.selected))
         if not r.groups:
-            self.summary.setText("No exact duplicates found.")
+            self.summary.setText(TEXTS[self.kind]["empty"] + (
+                f" ({r.skipped:,} photos couldn't be read or are too plain to compare.)" if r.skipped else ""))
         else:
-            freed = sum(self._group_of[p].size for p in self.selected)
-            self.summary.setText(
-                f"<b>{len(r.groups)}</b> groups · <b>{human_size(r.total_wasted)}</b> wasted in total · "
-                f"{len(self.selected)} ticked ({human_size(freed)} would be freed)")
+            sizes = {f.path: f.entry.size for g in r.groups for f in g.files}
+            freed = sum(sizes[p] for p in self.selected)
+            if self.kind == "exact":
+                head = f"<b>{len(r.groups)}</b> groups · <b>{human_size(r.total_wasted)}</b> wasted in total"
+            else:
+                head = (f"<b>{len(r.groups)}</b> groups · up to <b>{human_size(r.total_wasted)}</b> to gain. "
+                        "<i>These are not identical copies: look at each one before trashing.</i>")
+            self.summary.setText(f"{head} · {len(self.selected)} ticked ({human_size(freed)} would be freed)")
             self.selection_changed.emit(len(self.selected), freed)
 
     def remove_paths(self, paths: set[str]) -> None:
@@ -262,7 +300,8 @@ class ExactDupesView(QWidget):
             return
         self.selected = apply_rule(self.result.groups, self.rule.currentData(),
                                    self.rule_drive.currentData() or "", self.result.stale_drives)
-        self.notice.setText("")
+        left = sum(1 for g in self.result.groups if not g.auto_ok)
+        self.notice.setText(f"{left} group{'s' if left != 1 else ''} marked ⚠ left for you to decide." if left else "")
         self._rebuild()
 
     def clear_selection(self) -> None:

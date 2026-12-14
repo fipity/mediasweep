@@ -34,7 +34,14 @@ src/mediasweep/
     cache.py             HashCache (SQLite WAL): files(uuid, relpath, size, mtime_ns, quick, full), drives
     hashing.py           quick_hash (xxh3-64 of size+head/mid/tail 64K), full_hash (BLAKE3)
     dupes/exact.py       size -> quick -> full grouping; hard links collapsed per (dev, inode)
-    dupes/rules.py       keep rules, apply_rule, validate_selection / can_select (last-copy guard)
+    dupes/rules.py       keep rules (best = DupFile.quality), apply_rule (skips groups with auto_ok False),
+                         validate_selection / can_select (last-copy guard)
+    dupes/similar.py     fingerprint (Pillow: dHash 9x8 + 3x3 colour layout, EXIF rotation; too plain -> None),
+                         similar_pairs (numpy blocks: hamming <= threshold AND aspect AND colour), find_similar
+                         (cache.phash table, union-find groups, kind="similar")
+    dupes/versions.py    find_versions: guessit key (movie title+part, year-less joins a lone year; episode
+                         S/E), extras dirs skipped, hard links collapsed; quality (height, source rank) from name +
+                         exiftool probe(); auto_ok False for different editions/lengths or unknown quality
     dupes/trash_runner.py plan_trash (validate + per-drive summary + preflight) -> run_trash
                          (re-verify keeper & file just before each move) -> restore_batch; recover_interrupted
     trash.py             freedesktop Trash: Trasher.location_for/check_writable/trash/restore; rename only,
@@ -81,7 +88,9 @@ src/mediasweep/
   ui/                    PySide6 only
     main_window.py       drives panel | tool tabs | scan bar (Scan / Pause / Cancel)
     drives_panel.py      drive list (polls /proc/self/mountinfo every 2 s), extra folders, exclusions
-    dupes_view.py        exact duplicates tree + preview pane; trash_requested signal, remove_paths()
+    dupes_view.py        ExactDupesView(kind="exact"|"similar"|"versions"): tree + preview pane; trash_requested,
+                         remove_paths(). DuplicateScanJob(similar=, versions=) fills DupResult.similar/.versions;
+                         extra copies of exact dupes are excluded from both
     trash_dialog.py      ConfirmTrashDialog (per-drive counts/space/destination, file list; Cancel is default)
     history_view.py      History tab: batches, ops, Undo whole batch / selected (executor.undo_batch), open log
     preview_table.py     PreviewTable (shared by every tool): model over Plan, tick/untick, filter, problems,
@@ -175,5 +184,9 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - **Phase 6b done**: map tab (offline grid, opt-in OSM tiles with warning), rename/merge/split events (edits
   survive sliders), exact-duplicate check before sorting (vs library and within the batch, rows blocked).
   178 tests + 6 fs. Video thumbnails (ffmpeg) deferred: ffmpeg isn't on the owner's laptop yet.
-- **Next: Phase 7**: similar photos (perceptual hash, threshold = config.similarity_threshold) and the same
-  movie in different quality (TMDB id match, keep the best by resolution/codec/size).
+- **Phase 7 done**: similar photos (dHash + colour layout, numpy pair search: 50k photos ~9 s) and the same
+  movie/episode in different quality (name grouping, exiftool height/length, unsafe groups never auto-ticked),
+  both through the existing trash/guard/history. New deps: Pillow, numpy (HEIC only with optional pillow-heif).
+  187 tests + 6 fs.
+- **Next: Phase 8**: .deb (/opt/mediasweep with its own venv, depends libimage-exiftool-perl, recommends
+  ffmpeg), screenshots, demo; then ask the owner about going public (secret/personal-data scan of history first).

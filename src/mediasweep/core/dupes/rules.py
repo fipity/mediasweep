@@ -12,6 +12,7 @@ from collections.abc import Iterable
 from .exact import DupFile, DupGroup
 
 KEEP_RULES = {
+    "best": "Keep the best quality",
     "newest": "Keep the newest",
     "oldest": "Keep the oldest",
     "shortest_path": "Keep the shortest path",
@@ -33,6 +34,8 @@ def choose_keeper(group: DupGroup, rule: str, preferred_drive: str = "",
     available = [f for f in group.files if f.entry.drive_uuid not in stale]
     if not available:
         raise LastCopyError("No copy in this group is on a connected drive")
+    if rule == "best":  # largest picture / best video, then biggest file, then shortest path
+        return min(available, key=lambda f: (tuple(-q for q in f.quality), -f.entry.size, *_tiebreak(f)))
     if rule == "newest":
         return min(available, key=lambda f: (-f.entry.mtime_ns, *_tiebreak(f)))
     if rule == "oldest":
@@ -53,6 +56,8 @@ def apply_rule(groups: Iterable[DupGroup], rule: str, preferred_drive: str = "",
     stale = set(stale)
     selected: set[str] = set()
     for g in groups:
+        if not g.auto_ok:  # e.g. different cuts of a movie: the user decides
+            continue
         try:
             keeper = choose_keeper(g, rule, preferred_drive, stale)
         except LastCopyError:

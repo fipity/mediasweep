@@ -23,6 +23,17 @@ CREATE TABLE IF NOT EXISTS files (
     full_hash  TEXT,
     PRIMARY KEY (drive_uuid, relpath)
 );
+CREATE TABLE IF NOT EXISTS phash (
+    drive_uuid TEXT NOT NULL,
+    relpath    TEXT NOT NULL,
+    size       INTEGER NOT NULL,
+    mtime_ns   INTEGER NOT NULL,
+    hash       INTEGER,            -- 64-bit dHash stored signed; NULL = couldn't be read / too plain
+    width      INTEGER,
+    height     INTEGER,
+    colour     BLOB,               -- 3x3 RGB averages (27 bytes)
+    PRIMARY KEY (drive_uuid, relpath)
+);
 CREATE TABLE IF NOT EXISTS drives (
     uuid            TEXT PRIMARY KEY,
     label           TEXT,
@@ -88,6 +99,26 @@ class HashCache:
             """,
             (drive_uuid, relpath, size, mtime_ns, quick_hash, full_hash),
         )
+        self._maybe_commit()
+
+    # Photo fingerprints (similar photos) ------------------------------------------
+
+    def lookup_phash(self, drive_uuid: str, relpath: str, size: int, mtime_ns: int):
+        """(hash, width, height, colour); hash None for an unreadable/plain photo; False if not cached."""
+        row = self.conn.execute(
+            "SELECT size, mtime_ns, hash, width, height, colour FROM phash WHERE drive_uuid=? AND relpath=?",
+            (drive_uuid, relpath)).fetchone()
+        if not row or row[0] != size or row[1] != mtime_ns:
+            return False
+        h = row[2]
+        return (h + (1 << 64) if h is not None and h < 0 else h), row[3], row[4], bytes(row[5] or b"")
+
+    def store_phash(self, drive_uuid: str, relpath: str, size: int, mtime_ns: int,
+                    h: int | None, width: int | None, height: int | None, colour: bytes = b"") -> None:
+        signed = h - (1 << 64) if h is not None and h >= 1 << 63 else h
+        self.conn.execute(
+            "INSERT OR REPLACE INTO phash (drive_uuid, relpath, size, mtime_ns, hash, width, height, colour) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (drive_uuid, relpath, size, mtime_ns, signed, width, height, colour))
         self._maybe_commit()
 
     # Drives -----------------------------------------------------------------

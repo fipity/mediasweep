@@ -59,8 +59,10 @@ class Config:
     home_area: dict = field(default_factory=dict)  # {"name", "lat", "lon", "radius_km"}; empty = not set
     photo_skip_duplicates: bool = True  # exact copies (of the library or each other) are left where they are
     map_tiles_online: bool = False      # OpenStreetMap tiles: opt-in, the tile server sees the viewed area
-    # Later phases (kept here so the file format is stable)
-    similarity_threshold: int = 8
+    # Duplicates: extra searches run with "Scan for duplicates"
+    find_similar_photos: bool = True
+    find_movie_versions: bool = True
+    similarity_threshold: int = 8      # dHash bits (of 64) that may differ for photos to count as similar
 
     @classmethod
     def path(cls) -> Path:

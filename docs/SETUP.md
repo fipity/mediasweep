@@ -17,6 +17,10 @@ Later phases add:
 sudo apt install libimage-exiftool-perl ffmpeg
 ```
 
+Python packages (PySide6, Pillow, numpy, guessit, ...) are installed by pip
+below. For iPhone HEIC photos in *Similar photos*, also install the optional
+`pillow-heif` package: `.venv/bin/pip install pillow-heif`.
+
 ## Development install
 
 ```bash

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, QThreadPool
 from PySide6.QtWidgets import (
-    QHBoxLayout, QLabel, QMainWindow, QMessageBox, QProgressBar, QPushButton, QSplitter,
+    QCheckBox, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QProgressBar, QPushButton, QSplitter,
     QTabWidget, QVBoxLayout, QWidget,
 )
 
@@ -47,7 +47,11 @@ class MainWindow(QMainWindow):
 
         self.drives_panel = DrivesPanel(self.config)
         self.exact = ExactDupesView()
-        self.exact.trash_requested.connect(self.trash_selected)
+        self.similar = ExactDupesView(kind="similar")
+        self.versions = ExactDupesView(kind="versions")
+        self.dup_views = [self.exact, self.similar, self.versions]
+        for v in self.dup_views:
+            v.trash_requested.connect(lambda v=v: self.trash_selected(v))
         self.history_view = HistoryView(self.history)
         self.history_view.restored.connect(
             lambda: self.status.setText("Undone. Scan again to see the files among the duplicates."))
@@ -55,8 +59,21 @@ class MainWindow(QMainWindow):
 
         dup_tabs = QTabWidget()
         dup_tabs.addTab(self.exact, "Exact duplicates")
-        dup_tabs.addTab(placeholder("Similar photos arrive in Phase 7."), "Similar photos")
-        dup_tabs.addTab(placeholder("Same movie, different quality arrives in Phase 7."), "Same movie, different quality")
+        dup_tabs.addTab(self.similar, "Similar photos")
+        dup_tabs.addTab(self.versions, "Same movie, different quality")
+        self.dup_tabs = dup_tabs
+        opts = QWidget()
+        ol = QHBoxLayout(opts)
+        ol.setContentsMargins(0, 0, 4, 0)
+        ol.addWidget(QLabel("Also look for:"))
+        self.opt_similar = QCheckBox("similar photos")
+        self.opt_similar.setChecked(self.config.find_similar_photos)
+        self.opt_versions = QCheckBox("movie versions")
+        self.opt_versions.setChecked(self.config.find_movie_versions)
+        for cb in (self.opt_similar, self.opt_versions):
+            cb.toggled.connect(self._save_dup_options)
+            ol.addWidget(cb)
+        dup_tabs.setCornerWidget(opts)
 
         self.tools = QTabWidget()
         self.tools.addTab(dup_tabs, "Duplicates")
@@ -136,7 +153,10 @@ class MainWindow(QMainWindow):
         self.scanned_drives = {d.uuid for d in drives if any(
             r == d.mountpoint or r.startswith(d.mountpoint.rstrip("/") + "/") for r in roots)}
         self.control = ScanControl()
-        self.job = DuplicateScanJob(roots, drives, self.config.excluded, self.config.min_file_size, self.control)
+        self.job = DuplicateScanJob(roots, drives, self.config.excluded, self.config.min_file_size, self.control,
+                                    similar=self.config.find_similar_photos,
+                                    threshold=self.config.similarity_threshold,
+                                    versions=self.config.find_movie_versions)
         self.job.signals.progress.connect(self._on_progress)
         self.job.signals.finished.connect(self._on_finished)
         self.job.signals.cancelled.connect(self._on_cancelled)
@@ -166,15 +186,21 @@ class MainWindow(QMainWindow):
     def _on_progress(self, phase: str, files: int, nbytes: int, current: str) -> None:
         if self.control and self.control.paused:
             return
-        noun = "files found" if phase == "Scanning" else "files compared"
+        noun = {"Scanning": "files found", "Matching movie versions": "videos checked"}.get(phase, "files compared")
         self.status.setText(f"{phase}: {files:,} {noun} · {human_size(nbytes)} · {current}")
 
     def _on_finished(self, scan_res, dup_res) -> None:
         self._set_scanning(False)
-        self.exact.set_drives(self.drives_panel.drives)
+        for v in self.dup_views:
+            v.set_drives(self.drives_panel.drives)
         self.exact.set_result(dup_res)
         msg = (f"Done: {len(scan_res.entries):,} files, {len(dup_res.groups):,} duplicate groups, "
                f"{human_size(dup_res.total_wasted)} wasted.")
+        for view, res, noun in ((self.similar, dup_res.similar, "groups of similar photos"),
+                                (self.versions, dup_res.versions, "movies/episodes in more than one quality")):
+            if res is not None:
+                view.set_result(res)
+                msg += f" {len(res.groups):,} {noun}."
         if scan_res.skipped_symlinks:
             msg += f" {scan_res.skipped_symlinks:,} symlinks skipped."
         if dup_res.errors:
@@ -195,8 +221,14 @@ class MainWindow(QMainWindow):
         self.history_view.reload()
         QMessageBox.warning(self, "Unexpected error", tb[-3000:])
 
+    def _save_dup_options(self) -> None:
+        self.config.find_similar_photos = self.opt_similar.isChecked()
+        self.config.find_movie_versions = self.opt_versions.isChecked()
+        self.config.save()
+
     def _on_drives_changed(self, drives: list[Drive]) -> None:
-        self.exact.set_drives(drives)
+        for v in self.dup_views:
+            v.set_drives(drives)
         self.history_view.set_drives(drives)
         try:
             if recover_interrupted(self.history, drives):
@@ -206,17 +238,19 @@ class MainWindow(QMainWindow):
         mounted = {d.uuid for d in drives}
         gone = {u for u in self.scanned_drives if u not in mounted}
         if gone:
-            self.exact.mark_stale(gone)
+            for v in self.dup_views:
+                v.mark_stale(gone)
 
     # Trashing -----------------------------------------------------------------
 
-    def trash_selected(self) -> None:
-        r = self.exact.result
-        if not r or not self.exact.selected or (self.control and not self.scan_btn.isEnabled()):
+    def trash_selected(self, view: ExactDupesView | None = None) -> None:
+        view = view or self.exact
+        r = view.result
+        if not r or not view.selected or (self.control and not self.scan_btn.isEnabled()):
             return
         drives = self.drives_panel.drives
         try:
-            plan = plan_trash(r.groups, self.exact.selected, drives, r.stale_drives)
+            plan = plan_trash(r.groups, view.selected, drives, r.stale_drives)
         except LastCopyError as exc:
             QMessageBox.warning(self, "Can't move to Trash", str(exc))
             return
@@ -224,23 +258,30 @@ class MainWindow(QMainWindow):
             reasons = "\n".join(f"• {s.name}: {s.problem}" for s in plan.drives.values() if s.problem)
             QMessageBox.warning(self, "Can't move to Trash", "None of the ticked files can be trashed.\n\n" + reasons)
             return
-        if ConfirmTrashDialog(plan, self).exec() != ConfirmTrashDialog.Accepted:
+        warn = "" if view.kind == "exact" else (
+            "These files are <b>not identical copies</b> of the ones you keep"
+            + (": they are similar photos." if view.kind == "similar" else ": they are other versions of the same "
+               "movie or episode (subtitles next to them stay where they are).")
+            + " Make sure you looked at them.")
+        if ConfirmTrashDialog(plan, self, warn).exec() != ConfirmTrashDialog.Accepted:
             self.status.setText("Nothing was moved.")
             return
         self.control = ScanControl()
-        job = TrashJob(plan, self.exact.selected, drives, r.stale_drives, self.control)
+        what = {"exact": "duplicate", "similar": "similar photo", "versions": "lower-quality video"}[view.kind]
+        job = TrashJob(plan, view.selected, drives, r.stale_drives, self.control, what)
         job.signals.progress.connect(
             lambda d, t, p: self.status.setText(f"Moving to Trash: {d:,} of {t:,} · {p}"))
         job.signals.finished.connect(self._on_trash_finished)
         job.signals.failed.connect(self._on_failed)
         self._trash_job = job
         self._set_scanning(True)
-        self.exact.trash_btn.setEnabled(False)
+        view.trash_btn.setEnabled(False)
         self.pool.start(job)
 
     def _on_trash_finished(self, report) -> None:
         self._set_scanning(False)
-        self.exact.remove_paths(report.trashed_paths)
+        for v in self.dup_views:  # a file can show up in more than one tab
+            v.remove_paths(report.trashed_paths)
         self.history_view.reload()
         msg = f"Moved {plural(report.trashed, 'file')} to the Trash ({human_size(report.freed)} freed once emptied)."
         if report.cancelled:
@@ -279,6 +320,8 @@ class MainWindow(QMainWindow):
             "This product uses the TMDB API but is not endorsed or certified by TMDB. "
             "Titles, episode names and posters come from "
             "<a href='https://www.themoviedb.org/'>The Movie Database (TMDB)</a>."
+            "<hr><b>Map tiles</b> (only if turned on) © <a href='https://www.openstreetmap.org/copyright'>"
+            "OpenStreetMap</a> contributors."
             "<hr><b>Place names</b><br>Suburbs and Localities 2021 © Australian Bureau of Statistics (CC BY 4.0); "
             "<a href='https://www.geonames.org/'>GeoNames</a> (CC BY 4.0). Looked up offline: photo locations "
             "never leave this computer.")

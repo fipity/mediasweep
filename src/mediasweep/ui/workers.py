@@ -24,11 +24,13 @@ class ScanSignals(QObject):
 
 class DuplicateScanJob(QRunnable):
     def __init__(self, roots: list[str], drives: list[Drive], excludes: list[str],
-                 min_size: int, control: ScanControl):
+                 min_size: int, control: ScanControl, similar: bool = False, threshold: int = 8,
+                 versions: bool = False):
         super().__init__()
         self.setAutoDelete(True)
         self.roots, self.drives, self.excludes = roots, drives, excludes
         self.min_size, self.control = min_size, control
+        self.similar, self.threshold, self.versions = similar, threshold, versions
         self.signals = ScanSignals()
 
     def _progress(self, p: Progress) -> None:
@@ -48,6 +50,19 @@ class DuplicateScanJob(QRunnable):
                                             self.control, self._progress)
             dup_res.stale_drives |= scan_res.stale_drives
             dup_res.errors = scan_res.errors + dup_res.errors
+            # Extra copies of exact duplicates are left out of the other searches (they're in that tab).
+            extra = {f.path for g in dup_res.groups for f in g.files[1:]}
+            if self.similar:
+                from ..core.dupes.similar import find_similar
+
+                dup_res.similar = find_similar(scan_res.entries, self.drives, cache, self.threshold, extra,
+                                               self.control, self._progress)
+                dup_res.similar.stale_drives |= dup_res.stale_drives
+            if self.versions:
+                from ..core.dupes.versions import find_versions
+
+                dup_res.versions = find_versions(scan_res.entries, self.drives, extra, self.control, self._progress)
+                dup_res.versions.stale_drives |= dup_res.stale_drives
             self.signals.finished.emit(scan_res, dup_res)
         except Cancelled:
             self.signals.cancelled.emit()
@@ -68,11 +83,11 @@ class TrashJob(QRunnable):
     """Runs the already-confirmed TrashPlan. The core re-checks every file first."""
 
     def __init__(self, plan: TrashPlan, selected: set[str], drives: list[Drive],
-                 stale: set[str], control: ScanControl):
+                 stale: set[str], control: ScanControl, what: str = "duplicate"):
         super().__init__()
         self.setAutoDelete(True)
         self.plan, self.selected, self.drives, self.stale = plan, set(selected), drives, set(stale)
-        self.control = control
+        self.control, self.what = control, what
         self.signals = TrashSignals()
 
     def run(self) -> None:
@@ -81,7 +96,7 @@ class TrashJob(QRunnable):
             history = History()
             report = run_trash(self.plan, self.selected, self.drives, history, self.stale,
                                control=self.control,
-                               progress=lambda d, t, p: self.signals.progress.emit(d, t, p))
+                               progress=lambda d, t, p: self.signals.progress.emit(d, t, p), what=self.what)
             self.signals.finished.emit(report)
         except Exception:
             self.signals.failed.emit(traceback.format_exc())

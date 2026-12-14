@@ -124,12 +124,12 @@ def plan_trash(groups: list[DupGroup], selected: set[str], drives: list[Drive],
 def run_trash(plan: TrashPlan, selected: set[str], drives: list[Drive], history: History,
               stale: set[str] = frozenset(), trasher: Trasher | None = None,
               control: ScanControl | None = None,
-              progress: Callable[[int, int, str], None] | None = None) -> TrashReport:
+              progress: Callable[[int, int, str], None] | None = None, what: str = "duplicate") -> TrashReport:
     trasher = trasher or Trasher()
     control = control or ScanControl()
     by_uuid = {d.uuid: d for d in drives}
     total = plan.total_files
-    batch = history.start_batch("trash", f"Trash {total} duplicate file{'s' if total != 1 else ''}")
+    batch = history.start_batch("trash", f"Trash {total} {what} file{'s' if total != 1 else ''}")
     report = TrashReport(batch_id=batch, log_path=history.batch(batch).log_path)
     seq = 0
     done_paths: set[str] = set()
