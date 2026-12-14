@@ -75,3 +75,17 @@ Nothing is ever written to a drive being scanned.
    that holds movies or TV. `Movies/` and `TV Shows/` are created inside it.
 
 Tests never contact TMDB: `tests/fake_tmdb.py` stands in for it.
+
+## Building the .deb
+
+```bash
+packaging/build-deb.sh --check
+sudo apt install ./dist/mediasweep_0.1.0_amd64.deb
+```
+
+The script downloads wheels for mediasweep and its dependencies from PyPI into
+the package (`/opt/mediasweep/wheels`). On install, `postinst` creates
+`/opt/mediasweep/venv` from those wheels without network access; `prerm`
+removes it. Build on the Ubuntu release you install on, with its system
+`python3`, so the wheels match. `--check` extracts the package, installs it
+offline into a temp folder and starts the app headless.

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=mediasweep
+GenericName=Duplicate finder and media organiser
+Comment=Find duplicates, rename movies & TV, sort photos by date and place — with preview and undo
+Exec=mediasweep
+Icon=mediasweep
+Terminal=false
+Categories=Utility;FileTools;AudioVideo;Graphics;
+Keywords=duplicates;photos;movies;tv;rename;sort;trash;
+StartupWMClass=mediasweep

@@ -1,0 +1,7 @@
+#!/bin/sh
+# The venv is created by postinst, so dpkg doesn't know its files: remove it here.
+set -e
+case "$1" in
+    remove|upgrade|deconfigure) rm -rf /opt/mediasweep/venv ;;
+esac
+exit 0

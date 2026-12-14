@@ -1,0 +1,18 @@
+#!/bin/sh
+# Build mediasweep's own Python environment from the wheels shipped in the package.
+# No network: pip only looks in /opt/mediasweep/wheels.
+set -e
+APP=/opt/mediasweep
+if [ "$1" = "configure" ]; then
+    rm -rf "$APP/venv"
+    python3 -m venv "$APP/venv"
+    if ! "$APP/venv/bin/pip" install --quiet --no-index --no-cache-dir --find-links "$APP/wheels" mediasweep; then
+        echo "mediasweep: couldn't install its Python packages for $(python3 --version 2>&1)." >&2
+        echo "This package was built for Python @PYVER@." >&2
+        rm -rf "$APP/venv"
+        exit 1
+    fi
+fi
+if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database -q /usr/share/applications || true; fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then gtk-update-icon-cache -q -f /usr/share/icons/hicolor || true; fi
+exit 0

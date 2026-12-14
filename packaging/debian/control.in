@@ -1,0 +1,20 @@
+Package: mediasweep
+Version: @VERSION@
+Section: utils
+Priority: optional
+Architecture: @ARCH@
+Maintainer: fipity <348725607+fipity@users.noreply.github.com>
+Installed-Size: @SIZE@
+Depends: python3 (>= 3.12), python3-venv, libimage-exiftool-perl, libgl1, libegl1, libxkbcommon0, libxkbcommon-x11-0, libxcb-cursor0, libfontconfig1, libdbus-1-3, libglib2.0-0t64 | libglib2.0-0
+Recommends: ffmpeg
+Homepage: https://github.com/fipity/mediasweep
+Description: duplicate finder, movie/TV renamer and photo sorter
+ Finds exact duplicates, similar photos and the same movie in different
+ quality; renames movies and TV episodes for Plex/Jellyfin using TMDB; sorts
+ photos and phone videos into dated event folders named after the place,
+ worked out offline. Every change is previewed first and can be undone.
+ Deletion only ever goes to the Trash (a USB drive's own Trash for files on
+ it). Scans never write to the scanned drives.
+ .
+ The package ships its Python dependencies as wheels and builds a private
+ environment in /opt/mediasweep on install, without network access.

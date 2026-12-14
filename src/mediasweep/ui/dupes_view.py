@@ -17,6 +17,10 @@ from ..core.dupes.exact import DupFile, DupGroup, DupResult
 from ..core.dupes.rules import KEEP_RULES, apply_rule, can_select
 from .fmt import human_size, human_time
 
+
+def plural_word(n: int, word: str) -> str:
+    return word if n == 1 else word + "s"
+
 ROLE_FILE = Qt.UserRole + 1
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tif", ".tiff"}
 
@@ -272,9 +276,10 @@ class ExactDupesView(QWidget):
             sizes = {f.path: f.entry.size for g in r.groups for f in g.files}
             freed = sum(sizes[p] for p in self.selected)
             if self.kind == "exact":
-                head = f"<b>{len(r.groups)}</b> groups · <b>{human_size(r.total_wasted)}</b> wasted in total"
+                head = f"<b>{len(r.groups)}</b> {plural_word(len(r.groups), 'group')} · " \
+                       f"<b>{human_size(r.total_wasted)}</b> wasted in total"
             else:
-                head = (f"<b>{len(r.groups)}</b> groups · up to <b>{human_size(r.total_wasted)}</b> to gain. "
+                head = (f"<b>{len(r.groups)}</b> {plural_word(len(r.groups), 'group')} · up to <b>{human_size(r.total_wasted)}</b> to gain. "
                         "<i>These are not identical copies: look at each one before trashing.</i>")
             self.summary.setText(f"{head} · {len(self.selected)} ticked ({human_size(freed)} would be freed)")
             self.selection_changed.emit(len(self.selected), freed)

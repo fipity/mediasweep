@@ -104,6 +104,12 @@ src/mediasweep/
     map_view.py          QGraphicsView map: offline lat/lon grid by default; OSM tiles only after a Yes
                          (config.map_tiles_online), z/x/y only, 2 at a time, cached in cache/tiles
     workers.py           QRunnable wrappers; signals carry results back to the UI thread
+  resources/mediasweep.svg  app icon (package data; window icon and .deb icon)
+packaging/               build-deb.sh [--check]: wheels for app + deps -> /opt/mediasweep/wheels, postinst builds
+                         /opt/mediasweep/venv offline, /usr/bin/mediasweep launcher, .desktop, hicolor icon;
+                         debian/{control.in,postinst,prerm,postrm,copyright}. Build on the target Ubuntu (same Python)
+demo/                    make_demo.py (made-up demo folder: Lisbon/Sintra/Porto photos, dups, similar, movie names);
+                         screenshots.py (offscreen, temp HOME, fake drive + fake TMDB -> docs/screenshots/*.png)
 tests/                   pytest; conftest isolates XDG dirs, provides make_drive/present/write
 ```
 
@@ -180,7 +186,7 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
   153 tests + 6 fs.
 - **Phase 6a done**: dates, pairing, events, home area, offline places (download on request), sliders,
   sort plan with bursts, Photos & Videos tab. mtime-only dates never ticked. 172 tests (+1 needs exiftool)
-  + 6 fs. exiftool not yet installed on the owner's laptop (tests mock it).
+  + 6 fs.
 - **Phase 6b done**: map tab (offline grid, opt-in OSM tiles with warning), rename/merge/split events (edits
   survive sliders), exact-duplicate check before sorting (vs library and within the batch, rows blocked).
   178 tests + 6 fs. Video thumbnails (ffmpeg) deferred: ffmpeg isn't on the owner's laptop yet.
@@ -188,5 +194,7 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
   movie/episode in different quality (name grouping, exiftool height/length, unsafe groups never auto-ticked),
   both through the existing trash/guard/history. New deps: Pillow, numpy (HEIC only with optional pillow-heif).
   187 tests + 6 fs.
-- **Next: Phase 8**: .deb (/opt/mediasweep with its own venv, depends libimage-exiftool-perl, recommends
-  ffmpeg), screenshots, demo; then ask the owner about going public (secret/personal-data scan of history first).
+- **Phase 8 done**: .deb (103 MB, offline venv on install, checked with --check), icon + desktop entry, demo
+  folder builder, screenshots from it. 189 tests + 6 fs. v1 complete.
+- **Next**: owner decides whether to make the repo public, after the secret/personal-data scan of files and
+  history. Later list: video thumbnails (ffmpeg), "prefer island/park names", HEIC via pillow-heif.

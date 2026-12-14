@@ -196,11 +196,13 @@ class MainWindow(QMainWindow):
         self.exact.set_result(dup_res)
         msg = (f"Done: {len(scan_res.entries):,} files, {len(dup_res.groups):,} duplicate groups, "
                f"{human_size(dup_res.total_wasted)} wasted.")
-        for view, res, noun in ((self.similar, dup_res.similar, "groups of similar photos"),
-                                (self.versions, dup_res.versions, "movies/episodes in more than one quality")):
+        for view, res, one, many in (
+                (self.similar, dup_res.similar, "group of similar photos", "groups of similar photos"),
+                (self.versions, dup_res.versions, "movie/episode in more than one quality",
+                 "movies/episodes in more than one quality")):
             if res is not None:
                 view.set_result(res)
-                msg += f" {len(res.groups):,} {noun}."
+                msg += f" {len(res.groups):,} {one if len(res.groups) == 1 else many}."
         if scan_res.skipped_symlinks:
             msg += f" {scan_res.skipped_symlinks:,} symlinks skipped."
         if dup_res.errors:

@@ -15,7 +15,14 @@ and USB/external drives, safely:
 Every change is shown in a preview first, and every batch can be undone.
 Scans only ever read files.
 
-![Exact duplicates](docs/screenshots/exact-duplicates.png)
+![Photos & Videos: events split by time and place](docs/screenshots/photos.png)
+
+| | |
+|---|---|
+| ![Exact duplicates](docs/screenshots/exact-duplicates.png) | ![Similar photos](docs/screenshots/similar-photos.png) |
+| ![Same movie, different quality](docs/screenshots/movie-versions.png) | ![Movies & TV](docs/screenshots/movies-tv.png) |
+
+All screenshots use the made-up demo folder (see *Try it with demo files*).
 
 ## Status
 
@@ -29,7 +36,7 @@ Scans only ever read files.
 | 6a | Photo & video sorter: dates, pairing, events, offline places, sliders | ✅ done |
 | 6b | Photo sorter: map, edit/merge/split events, duplicate check first | ✅ done |
 | 7 | Similar photos, same movie in different quality | ✅ done |
-| 8 | .deb packaging, screenshots, demo | next |
+| 8 | .deb packaging, screenshots, demo | ✅ done |
 
 ## Features so far
 
@@ -170,6 +177,36 @@ Scans only ever read files.
   pictures are downloaded (asked first, off by default): the tile server can
   see which area you're looking at, but never your photos or their GPS data.
 
+## Install (Ubuntu .deb)
+
+```bash
+packaging/build-deb.sh            # makes dist/mediasweep_0.1.0_amd64.deb (needs internet for PyPI)
+sudo apt install ./dist/mediasweep_0.1.0_amd64.deb
+```
+
+The package installs to `/opt/mediasweep` with its own Python environment
+(built on install from the wheels inside the package, no internet needed),
+adds **mediasweep** to the app menu, and pulls in `exiftool`. `ffmpeg` is
+recommended. Build it on the Ubuntu release you install it on: the bundled
+wheels match that release's Python. `packaging/build-deb.sh --check` also
+tests an offline install in a temp folder.
+
+Remove with `sudo apt remove mediasweep`. Your settings, caches and History
+stay in `~/.config`, `~/.cache` and `~/.local/share/mediasweep`.
+
+## Try it with demo files
+
+```bash
+.venv/bin/python demo/make_demo.py ~/mediasweep-demo
+```
+
+makes a folder of made-up files: photos with dates and GPS (a home in Lisbon,
+a weekend in Sintra, a day in Porto), exact and similar copies, a movie in two
+qualities, and badly named movies and episodes. Add the folder in mediasweep,
+tick it, and try each tab. Set the home area to Lisbon to see the Sintra
+weekend become one event. `demo/screenshots.py` regenerates the screenshots
+from it.
+
 ## Install (development)
 
 ```bash
@@ -180,8 +217,7 @@ python3 -m venv .venv
 .venv/bin/mediasweep
 ```
 
-See [docs/SETUP.md](docs/SETUP.md) for system packages and configuration. A
-`.deb` with an app-menu entry comes in Phase 8.
+See [docs/SETUP.md](docs/SETUP.md) for system packages and configuration.
 
 ## Configuration
 
