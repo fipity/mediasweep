@@ -169,7 +169,14 @@ src/mediasweep/
     subtitles_dialog.py  SubtitlesDialog (Movies & TV "Add subtitles…" / Tools): FindJob -> PreviewTable -> EmbedJob
                          (download_for_apply then apply_plan)
     renamer_view.py      Movies & TV (RenamerJob -> PreviewTable with poster thumbnails), MatchDialog. .options + .find_btn
-                         go on the Choose step; the view is the Review step; signals stage/progressed/said
+                         go on the Choose step; the view is the Review step; signals stage/progressed/said. Review
+                         switch (widgets.Segmented): Matches | Before & after | All files; preview.apply_btn is moved
+                         into the view's own bottom bar so Apply shows in every mode; always set plans via _set_plan
+    renamer_matches.py   TitleList/TitleModel/TitleDelegate: one row per movie/show (poster, kind + episodes, confidence
+                         pill keep/review/muted, problems or destination, Rename/Skip/Some/Can't move toggle). Toggling
+                         goes through PreviewModel.setData, so validation is the same as ticking rows
+    plan_views.py        BeforeAfter: ticked rows of any Plan as Now/After folder trees (drive ▸ folders ▸ file, sizes),
+                         trash rows under "Trash"; picking a file selects its twin; first 20,000 rows only
     settings_dialog.py   File > Settings: TMDB key (+Test), language, library folder per drive, folder names,
                          Photos tab: home area (offline place search or lat,lon) + radius, Area names tab
     area_names.py        AreaNamesEditor (list, Add/Edit/Remove) + AreaDialog (name + places via Places.search)
@@ -318,6 +325,8 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
   `demo/screenshots.py --set wizard`. 269 tests + 6 fs.
 - **Redesign phase 3 (duplicate cards)**: Duplicates review shows each group as a card with Keep/Trash badges
   (struck-through names for Trash), a List view with the old columns, name filter, keyboard marking. 274 tests + 6 fs.
+- **Redesign phase 4 (Movies & TV review)**: Matches list with posters and confidence, Before & after trees, the
+  file list; one Apply button for all three. 279 tests + 6 fs.
 - **Phone import (0.4.0)**: Photos & Videos > Import from phone… (gvfs MTP/PTP, copy-only, earlier imports and
   library copies skipped, phone thumbnails made in the background). 252 tests + 6 fs. Not yet tried with a real
   phone.

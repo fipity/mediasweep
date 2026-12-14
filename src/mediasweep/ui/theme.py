@@ -342,6 +342,13 @@ QPushButton[kind="primary"] {{ background: {c.accent}; color: {c.on_accent}; bor
 QPushButton[kind="primary"]:hover {{ background: {c.accent_hover}; border-color: {c.accent_hover}; }}
 QPushButton[kind="primary"]:focus {{ border: 2px solid {c.text}; }}
 QPushButton[kind="primary"]:disabled {{ background: {c.border}; border-color: {c.border}; color: {c.faint}; }}
+QPushButton[kind="segment"] {{ border-radius: 0; padding: 5px 14px; background: {c.card}; margin-left: -1px; }}
+QPushButton[kind="segment"][pos="first"] {{ border-top-left-radius: {r['small']}px;
+    border-bottom-left-radius: {r['small']}px; margin-left: 0; }}
+QPushButton[kind="segment"][pos="last"] {{ border-top-right-radius: {r['small']}px;
+    border-bottom-right-radius: {r['small']}px; }}
+QPushButton[kind="segment"]:checked {{ background: {mix(c.accent, c.card, BADGE_TINT * 1.6)}; color: {c.text};
+    border-color: {c.accent}; font-weight: 600; }}
 QPushButton[kind="danger"] {{ color: {c.trash}; border-color: {c.trash}; font-weight: 600; }}
 QPushButton[kind="flat"], QToolButton[kind="flat"] {{ background: transparent; border: 1px solid transparent; }}
 QPushButton[kind="flat"]:hover, QToolButton[kind="flat"]:hover {{ background: {c.card_hover}; }}

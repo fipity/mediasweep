@@ -11,7 +11,7 @@ import math
 from PySide6.QtCore import QObject, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
+    QButtonGroup, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
 )
 
 from . import icons, theme
@@ -337,7 +337,7 @@ class OnTheme(QObject):
 
 def button(text: str, kind: str = "", icon_name: str | None = None, parent=None) -> QPushButton:
     b = QPushButton((" " + text) if icon_name else text, parent)  # a little air between icon and text
-    b.setAccessibleName(text)
+    b.setAccessibleName(text.replace("&&", "&"))
     if kind:
         theme.set_kind(b, kind)
     if icon_name:
@@ -354,6 +354,35 @@ def tool_button(icon_name: str, tip: str, parent=None, colour: str = "muted") ->
     b.setProperty("icon_name", icon_name)
     OnTheme(b, lambda: b.setIcon(icons.icon(b.property("icon_name"), colour)))
     return b
+
+
+class Segmented(QWidget):
+    """A row of joined toggle buttons, one always on (Cards | List, Matches | Before & after | All files)."""
+
+    changed = Signal(str)
+
+    def __init__(self, options: list[tuple[str, str, str | None]], parent=None):  # (key, label, icon name)
+        super().__init__(parent)
+        self.buttons: dict[str, QPushButton] = {}
+        self.group = QButtonGroup(self)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        for i, (key, text, icon_name) in enumerate(options):
+            b = button(text, "segment", icon_name)
+            b.setCheckable(True)
+            b.setProperty("pos", "first" if i == 0 else ("last" if i == len(options) - 1 else "mid"))
+            b.toggled.connect(lambda on, key=key: on and self.changed.emit(key))
+            self.group.addButton(b)
+            self.buttons[key] = b
+            lay.addWidget(b)
+        next(iter(self.buttons.values())).setChecked(True)
+
+    def value(self) -> str:
+        return next(k for k, b in self.buttons.items() if b.isChecked())
+
+    def set(self, key: str) -> None:
+        self.buttons[key].setChecked(True)
 
 
 class PageHeader(QWidget):

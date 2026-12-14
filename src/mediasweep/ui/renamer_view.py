@@ -8,7 +8,7 @@ from PySide6.QtCore import QSize, Qt, QThreadPool, Signal
 from PySide6.QtGui import QGuiApplication, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-    QListWidgetItem, QMessageBox, QPushButton, QSpinBox, QVBoxLayout, QWidget,
+    QListWidgetItem, QMessageBox, QPushButton, QSpinBox, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from ..core import paths
@@ -20,6 +20,8 @@ from ..core.scanner import ScanControl
 from .preview_table import PreviewTable
 from .workers import ApplyJob, RenamerJob
 from . import theme, widgets
+from .plan_views import BeforeAfter
+from .renamer_matches import POSTER, TitleList
 
 _pix_cache: dict[str, QPixmap] = {}
 
@@ -227,16 +229,62 @@ class RenamerView(QWidget):
         self.preview.apply_requested.connect(self.apply)
         self.preview.view.doubleClicked.connect(lambda *_: self.change_match())
 
+        # Review: the same plan three ways. Matches (one row per movie/show) is where most people decide.
+        self.matches = TitleList(self.preview, lambda path: poster_pixmap(path, POSTER.height()))
+        self.matches.change_match.connect(self.change_match)
+        self.matches.titles.dataChanged.connect(self._ticks_changed)
+        self.before_after = BeforeAfter()
+        self.views = QStackedWidget()
+        for w in (self.matches, self.before_after, self.preview):
+            self.views.addWidget(w)
+        self.switch = widgets.Segmented([("matches", "Matches", "clapperboard"),
+                                         ("tree", "Before && after", "folder-tree"),
+                                         ("files", "All files", "list")])
+        self.switch.changed.connect(self.show_view)
+        self._tree_dirty = True
         tools = QHBoxLayout()
-        tools.addWidget(self.match_btn)
+        tools.addWidget(self.switch)
         tools.addStretch(1)
+        tools.addWidget(self.match_btn)
+        self.summary = widgets.label("", "")
+        self.summary.setTextFormat(Qt.RichText)
+        bottom = QHBoxLayout()
+        bottom.addWidget(widgets.label("Nothing changes until you click Rename & move. Undo any time from History.",
+                                       "muted"), 1)
+        bottom.addWidget(self.summary)
+        bottom.addWidget(self.preview.apply_btn)   # one Apply button, whichever view is showing
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.status)
         lay.addLayout(tools)
-        lay.addWidget(self.preview, 1)
+        lay.addWidget(self.views, 1)
+        lay.addLayout(bottom)
         self.last_report = None
         self.last_message = ""
+
+    def show_view(self, key: str) -> None:
+        self.views.setCurrentWidget({"matches": self.matches, "tree": self.before_after, "files": self.preview}[key])
+        if self.switch.value() != key:
+            self.switch.set(key)
+        if key == "tree" and self._tree_dirty:
+            self.before_after.set_plan(self.preview.model.plan if self.preview.model else None)
+            self._tree_dirty = False
+
+    def _set_plan(self, plan: Plan | None) -> None:
+        self.preview.set_plan(plan)
+        if self.preview.model is not None:
+            self.preview.model.modelReset.connect(self._ticks_changed)
+            self.preview.model.dataChanged.connect(self._ticks_changed)
+        self.matches.rebuild()
+        self._tree_dirty = True
+        self._ticks_changed()
+
+    def _ticks_changed(self, *_) -> None:
+        self.summary.setText(self.preview.summary.text() if self.preview.model else "")
+        self.matches.viewport().update()
+        self._tree_dirty = True
+        if self.views.currentWidget() is self.before_after:
+            self.show_view("tree")
 
     def _say(self, text: str) -> None:
         self.status.setText(text)
@@ -286,7 +334,7 @@ class RenamerView(QWidget):
     def _found(self, plan: Plan, found, warning: str) -> None:
         self._busy(False)
         self.stage.emit("review")
-        self.preview.set_plan(plan)
+        self._set_plan(plan)
         videos = [m for m in plan.moves if "item" in m.info and not m.info.get("junk")]
         n = len(videos)
         sure = sum(1 for m in videos if m.checked and m.ok)
@@ -317,7 +365,7 @@ class RenamerView(QWidget):
         if model is None or not model.plan.meta.get("items"):
             return
         renamer.rebuild(model.plan, self.drives_panel.drives, self.config)
-        self.preview.set_plan(model.plan)
+        self._set_plan(model.plan)
         self.status.setText("Preview updated.")
 
     def add_subtitles(self) -> None:
@@ -328,8 +376,10 @@ class RenamerView(QWidget):
         if dlg.applied_batch is not None:
             self.applied.emit()
 
-    def change_match(self) -> None:
-        row = self.preview.current_row()
+    def change_match(self, row: int | None = None) -> None:
+        if row is None or isinstance(row, bool):
+            row = self.matches.current_plan_row() if self.views.currentWidget() is self.matches \
+                else self.preview.current_row()
         if row is None:
             self.status.setText("Select a row first, then Change match.")
             return
@@ -360,7 +410,7 @@ class RenamerView(QWidget):
             QMessageBox.warning(self, "TMDB", str(exc))
             return
         QGuiApplication.restoreOverrideCursor()
-        self.preview.set_plan(plan)
+        self._set_plan(plan)
         self.status.setText(f"Updated {len(rows)} file{'s' if len(rows) != 1 else ''}.")
 
     def apply(self, plan: Plan) -> None:
@@ -399,7 +449,7 @@ class RenamerView(QWidget):
         if report.failed:
             msg += f" {len(report.failed)} left alone: " + "; ".join(
                 f"{p.split('/')[-1]}: {why}" for p, why in report.failed[:5])
-        self.preview.set_plan(None)
+        self._set_plan(None)
         self.status.setText(msg)
         self.last_report, self.last_message = report, msg
         self.applied.emit()
