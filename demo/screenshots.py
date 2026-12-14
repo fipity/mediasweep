@@ -1,6 +1,7 @@
 """Regenerate docs/screenshots/*.png from the made-up demo folder.
 
     QT_QPA_PLATFORM=offscreen .venv/bin/python demo/screenshots.py
+    ... demo/screenshots.py --set shell --themes light,dark --out /tmp/shots   # pages, both themes
 
 Runs entirely in a temp folder with its own HOME, config and cache, one fake
 "Demo disk" drive, and the test suite's fake TMDB server (no network). Place names
@@ -31,6 +32,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.pop("TMDB_API_KEY", None)
 sys.path[:0] = [str(REPO / "src"), str(REPO / "tests"), str(REPO / "demo")]
 
+import argparse  # noqa: E402
+
 import make_demo  # noqa: E402
 from fake_tmdb import FakeTMDB  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
@@ -40,8 +43,19 @@ from mediasweep.core.drives import Drive  # noqa: E402
 from mediasweep.core.media import tmdb  # noqa: E402
 from mediasweep.ui import drives_panel  # noqa: E402
 
+ap = argparse.ArgumentParser()
+ap.add_argument("--set", choices=["readme", "shell"], default="readme")
+ap.add_argument("--themes", default="light")
+ap.add_argument("--out", default=str(OUT))
+args = ap.parse_args()
+OUT = Path(args.out)
+THEMES = args.themes.split(",")
+
 demo = home / "mediasweep-demo"
 make_demo.main(str(demo))
+usb = tmp / "usb"   # a second, made-up drive: a USB stick holding a backup of the phone photos
+shutil.copytree(demo / "Phone" / "DCIM", usb / "Phone backup" / "DCIM")
+shutil.copytree(demo / "Downloads", usb / "Downloads")
 if REAL_PLACES.exists():
     (tmp / "data").mkdir()
     shutil.copy2(REAL_PLACES, tmp / "data" / "places.db")
@@ -49,18 +63,21 @@ if REAL_PLACES.exists():
 
 class DemoDrive(Drive):
     def free_bytes(self) -> int:
-        return 318 * 10**9
+        return {"DEMO-0001": 318 * 10**9, "DEMO-USB": 21 * 10**9}[self.uuid]
 
 
 DISK = DemoDrive(uuid="DEMO-0001", label="Demo disk", fstype="ext4", mountpoint=str(demo), size=500 * 10**9,
                  device="/dev/demo", removable=False)
-drives_panel.list_drives = lambda: [DISK]
+USB = DemoDrive(uuid="DEMO-USB", label="Travel stick", fstype="exfat", mountpoint=str(usb), size=64 * 10**9,
+                device="/dev/demo-usb", removable=True)
+drives_panel.list_drives = lambda: [DISK, USB] if args.set == "shell" else [DISK]
 fake = FakeTMDB(good_key="demo-key")
 tmdb.client_for = lambda cfg: tmdb.TMDB(cfg.tmdb_key(), cfg.metadata_language, transport=fake.transport(),
                                         min_interval=0)
 
 cfg = Config()
-cfg.scan_roots = [f"drive:{DISK.uuid}"]
+cfg.scan_roots = [f"drive:{DISK.uuid}"] + ([f"drive:{USB.uuid}"] if args.set == "shell" else [])
+cfg.ui_theme = THEMES[0]
 cfg.tmdb_api_key = "demo-key"
 cfg.library_roots = {DISK.uuid: "Media"}
 cfg.photo_library_drive, cfg.photo_library_rel = DISK.uuid, "Pictures/Sorted"
@@ -68,8 +85,10 @@ cfg.home_area = {"name": "Lisbon", "lat": make_demo.HOME[0], "lon": make_demo.HO
 cfg.save()
 
 app = QApplication([])
+from mediasweep.ui import theme  # noqa: E402
 from mediasweep.ui.main_window import MainWindow  # noqa: E402
 
+theme.install(app, THEMES[0])
 w = MainWindow()
 w.resize(1440, 860)
 w.show()
@@ -93,7 +112,40 @@ def shot(name: str) -> None:
     print("wrote", OUT / name)
 
 
+def shots(name: str) -> None:
+    """The current view in every requested theme: name-light.png, name-dark.png."""
+    for t in THEMES:
+        theme.manager().set_mode(t)
+        if w.current_page() == "home":
+            w.home.refresh()
+        shot(f"{name}-{t}.png" if len(THEMES) > 1 or args.set == "shell" else f"{name}.png")
+    theme.manager().set_mode(THEMES[0])
+
+
 settle()
+if args.set == "shell":
+    w.show_page("home", animate=False)
+    shots("home-empty")
+    w.start_scan()
+    settle(lambda: w.scan_btn.isEnabled())
+    w.exact.apply_rule()
+    w.show_page("home", animate=False)
+    shots("home")
+    w.show_page("duplicates", animate=False)
+    shots("duplicates")
+    w.show_page("photos", animate=False)
+    w.photos.find()
+    settle(lambda: w.photos.preview.model is not None and w.photos.find_btn.isEnabled())
+    shots("photos")
+    w.show_page("settings", animate=False)
+    shots("settings")
+    w.resize(1024, 760)
+    w.show_page("home", animate=False)
+    shots("home-narrow")
+    w.close()
+    shutil.rmtree(tmp, ignore_errors=True)
+    sys.exit(0)
+w.show_page("duplicates", animate=False)
 w.start_scan()
 settle(lambda: w.scan_btn.isEnabled())
 w.exact.apply_rule()
@@ -108,12 +160,12 @@ w.versions.apply_rule()
 w.versions.tree.setCurrentItem(w.versions.tree.topLevelItem(0).child(0))
 shot("movie-versions.png")
 
-w.tools.setCurrentWidget(w.renamer)
+w.show_page("movies", animate=False)
 w.renamer.find()
 settle(lambda: w.renamer.preview.model is not None and w.renamer.find_btn.isEnabled())
 shot("movies-tv.png")
 
-w.tools.setCurrentWidget(w.photos)
+w.show_page("photos", animate=False)
 w.photos.find()
 settle(lambda: w.photos.preview.model is not None and w.photos.find_btn.isEnabled())
 shot("photos.png")

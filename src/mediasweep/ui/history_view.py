@@ -146,6 +146,15 @@ class HistoryView(QWidget):
         self.ops.setColumnWidth(1, 420)
         self.ops.resizeColumnToContents(2)
 
+    def undo(self, batch_id: int) -> None:
+        """Undo a whole batch (Home's Undo button)."""
+        for i in range(self.batches.topLevelItemCount()):
+            it = self.batches.topLevelItem(i)
+            if it.data(0, ROLE_ID) == batch_id:
+                self.batches.setCurrentItem(it)
+                self._restore(selected_only=False)
+                return
+
     def _restore(self, selected_only: bool) -> None:
         bid = self._current_batch()
         if bid is None:

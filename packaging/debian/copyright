@@ -14,6 +14,9 @@ Comment: Third-party Python packages, each under its own licence (see the
  pillow-heif (BSD-3-Clause) for HEIC photos, whose wheel bundles libheif and
  libde265 (LGPLv3) and the x265 encoder (GPLv2+, present in the wheel but only
  decoding is used).
+ The mediasweep wheel includes icons from Lucide (https://lucide.dev), ISC licence,
+ with parts from Feather (MIT, © 2013-present Cole Bemis); full text in
+ mediasweep/resources/icons/LICENSE.
 
 Comment: Data used at run time, downloaded only when the user asks:
  place names from the Australian Bureau of Statistics (Suburbs and Localities

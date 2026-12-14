@@ -1,11 +1,13 @@
-"""Main window: drives on the left, tools in tabs, scan controls at the bottom."""
+"""Main window: a sidebar of pages (Home, the tools, History, Settings); the drives panel is shared
+by the tool pages; the duplicate scan bar sits at the bottom of the Duplicates page."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QThreadPool
+from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt, QThreadPool, QTimer
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QCheckBox, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QProgressBar, QPushButton, QSplitter,
-    QTabWidget, QVBoxLayout, QWidget,
+    QCheckBox, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QProgressBar, QSplitter,
+    QStackedWidget, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from .. import __version__
@@ -16,23 +18,16 @@ from ..core.dupes.trash_runner import plan_trash, recover_interrupted
 from ..core.eta import Eta
 from ..core.history import History
 from ..core.scanner import ScanControl
+from ..core.scanstats import StatsStore, summarise
+from . import theme, widgets
 from .drives_panel import DrivesPanel
 from .dupes_view import ExactDupesView
 from .fmt import human_size
 from .history_view import HistoryView
 from .progress import show as show_progress
+from .sidebar import PAGES, Sidebar
 from .trash_dialog import ConfirmTrashDialog, TrashDoneDialog, plural
 from .workers import DuplicateScanJob, TrashJob
-
-
-def placeholder(text: str) -> QWidget:
-    w = QWidget()
-    lay = QVBoxLayout(w)
-    lbl = QLabel(text)
-    lbl.setAlignment(Qt.AlignCenter)
-    lbl.setStyleSheet("color: #777")
-    lay.addWidget(lbl)
-    return w
 
 
 class MainWindow(QMainWindow):
@@ -40,12 +35,16 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.config = config or Config.load()
         self.setWindowTitle("mediasweep")
-        self.resize(1280, 800)
+        self.resize(1280, 820)
+        self.setMinimumSize(960, 600)
         self.pool = QThreadPool.globalInstance()
         self.control: ScanControl | None = None
         self.job: DuplicateScanJob | None = None
         self.scanned_drives: set[str] = set()
+        self._scan_roots: list[str] = []
         self.history = History()
+        self.stats = StatsStore()
+        theme.manager().changed.connect(self._theme_changed)
 
         self.drives_panel = DrivesPanel(self.config)
         self.exact = ExactDupesView()
@@ -55,8 +54,7 @@ class MainWindow(QMainWindow):
         for v in self.dup_views:
             v.trash_requested.connect(lambda v=v: self.trash_selected(v))
         self.history_view = HistoryView(self.history)
-        self.history_view.restored.connect(
-            lambda: self.status.setText("Undone. Scan again to see the files among the duplicates."))
+        self.history_view.restored.connect(self._restored)
         self.drives_panel.drives_changed.connect(self._on_drives_changed)
 
         dup_tabs = QTabWidget()
@@ -64,79 +62,267 @@ class MainWindow(QMainWindow):
         dup_tabs.addTab(self.similar, "Similar photos")
         dup_tabs.addTab(self.versions, "Same movie, different quality")
         self.dup_tabs = dup_tabs
-        opts = QWidget()
-        ol = QHBoxLayout(opts)
-        ol.setContentsMargins(0, 0, 4, 0)
-        ol.addWidget(QLabel("Also look for:"))
-        self.opt_similar = QCheckBox("similar photos")
+        self.opt_similar = QCheckBox("Similar photos")
+        self.opt_similar.setToolTip("Also look for the same picture resized, re-saved or shot twice in a row")
         self.opt_similar.setChecked(self.config.find_similar_photos)
-        self.opt_versions = QCheckBox("movie versions")
+        self.opt_versions = QCheckBox("Movie versions")
+        self.opt_versions.setToolTip("Also look for the same movie or episode in different quality")
         self.opt_versions.setChecked(self.config.find_movie_versions)
         for cb in (self.opt_similar, self.opt_versions):
             cb.toggled.connect(self._save_dup_options)
-            ol.addWidget(cb)
-        dup_tabs.setCornerWidget(opts)
 
-        self.tools = QTabWidget()
-        self.tools.addTab(dup_tabs, "Duplicates")
+        from .photos_view import PhotosView
         from .renamer_view import RenamerView
 
         self.renamer = RenamerView(self.drives_panel, self.config, self.open_settings)
-        self.renamer.applied.connect(self.history_view.reload)
-        self.tools.addTab(self.renamer, "Movies && TV")
-        from .photos_view import PhotosView
-
+        self.renamer.applied.connect(self._batch_applied)
         self.photos = PhotosView(self.drives_panel, self.config, self.open_settings)
-        self.photos.applied.connect(self.history_view.reload)
-        self.tools.addTab(self.photos, "Photos && Videos")
-        self.tools.addTab(self.history_view, "History")
+        self.photos.applied.connect(self._batch_applied)
 
-        split = QSplitter()
-        split.addWidget(self.drives_panel)
-        split.addWidget(self.tools)
-        split.setStretchFactor(1, 1)
-        split.setSizes([360, 920])
-
-        # Scan bar
-        self.scan_btn = QPushButton("Scan for duplicates")
-        self.scan_btn.clicked.connect(self.start_scan)
-        self.pause_btn = QPushButton("Pause")
+        # Scan bar (Duplicates page)
+        self.scan_btn = widgets.button("Scan for duplicates", "primary", "scan-search")
+        self.scan_btn.clicked.connect(lambda: self.start_scan())
+        self.pause_btn = widgets.button("Pause", "", "pause")
         self.pause_btn.clicked.connect(self.toggle_pause)
-        self.cancel_btn = QPushButton("Cancel")
+        self.cancel_btn = widgets.button("Cancel", "", "x")
         self.cancel_btn.clicked.connect(self.cancel_scan)
         self.eta = Eta()
         self.bar = QProgressBar()
         self.bar.setRange(0, 1)
         self.bar.setTextVisible(False)
         self.bar.setMaximumWidth(160)
+        self.bar.setAccessibleName("Scan progress")
         self.status = QLabel("Ready. Tick drives or folders on the left, then scan.")
         self.status.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.status.setMinimumWidth(100)
-        bar = QHBoxLayout()
-        bar.addWidget(self.scan_btn)
-        bar.addWidget(self.pause_btn)
-        bar.addWidget(self.cancel_btn)
-        bar.addWidget(self.bar)
-        bar.addWidget(self.status, 1)
+        self.status.setWordWrap(True)
+        theme.set_role(self.status, "muted")
         self._set_scanning(False)
 
+        # Pages
+        self.sidebar = Sidebar()
+        self.sidebar.page_selected.connect(self.show_page)
+        self.stack = QStackedWidget()
+        self.pages: dict[str, QWidget] = {}
+        self.source_slots: dict[str, QVBoxLayout] = {}
+        from .home import HomePage
+        from .settings_page import SettingsPage
+
+        self.home = HomePage(self)
+        self._add_page("home", self.home)
+        hdr = widgets.PageHeader("Duplicates", "Exact copies, similar photos and the same movie in different quality. "
+                                 "What you trash goes to the drive's own Trash and can be put back.")
+        hdr.actions.addWidget(widgets.label("Also look for:", "muted"))
+        hdr.actions.addWidget(self.opt_similar)
+        hdr.actions.addWidget(self.opt_versions)
+        scan_row = QHBoxLayout()
+        scan_row.setSpacing(theme.SPACE["s"])
+        for w in (self.scan_btn, self.pause_btn, self.cancel_btn, self.bar):
+            scan_row.addWidget(w)
+        scan_row.addWidget(self.status, 1)
+        self._add_page("duplicates", self._tool_page(hdr, dup_tabs, bottom=scan_row))
+        self._add_page("movies", self._tool_page(widgets.PageHeader(
+            "Movies & TV", "Find movies and episodes, look them up on TMDB and rename them into Plex/Jellyfin "
+            "folders."), self.renamer))
+        self._add_page("photos", self._tool_page(widgets.PageHeader(
+            "Photos & Videos", "Sort your own photos and videos into event folders named after where they were "
+            "taken, or import them from a phone."), self.photos))
+        self._add_page("files", self._files_page())
+        self._add_page("history", self._plain_page(widgets.PageHeader(
+            "History", "Every change mediasweep made. Undo a whole batch or single files; nothing is overwritten."),
+            self.history_view))
+        self.settings_page = SettingsPage(self.config, lambda: self.drives_panel.drives, self._about)
+        self.settings_page.saved.connect(self.photos.refresh_settings)
+        self._add_page("settings", self.settings_page)
+
         central = QWidget()
-        lay = QVBoxLayout(central)
-        lay.addWidget(split, 1)
-        lay.addLayout(bar)
+        central.setProperty("surface", "page")
+        central.setAttribute(Qt.WA_StyledBackground, True)
+        lay = QHBoxLayout(central)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        lay.addWidget(self.sidebar)
+        lay.addWidget(self.stack, 1)
         self.setCentralWidget(central)
 
-        file_menu = self.menuBar().addMenu("&File")
-        file_menu.addAction("Settings…").triggered.connect(self.open_settings)
-        file_menu.addSeparator()
-        file_menu.addAction("Quit").triggered.connect(self.close)
-        tools = self.menuBar().addMenu("&Tools")
-        tools.addAction("Move files to a folder…").triggered.connect(self._move_tool)
-        tools.addAction("Add subtitles to videos…").triggered.connect(self.renamer.add_subtitles)
-        about = self.menuBar().addMenu("&Help").addAction("About mediasweep")
-        about.triggered.connect(self._about)
+        for i, (key, *_rest) in enumerate(PAGES, 1):
+            sc = QShortcut(QKeySequence(f"Ctrl+{i}"), self)
+            sc.activated.connect(lambda k=key: self.show_page(k))
+        QShortcut(QKeySequence("Ctrl+Q"), self).activated.connect(self.close)
+        QShortcut(QKeySequence("Ctrl+,"), self).activated.connect(lambda: self.show_page("settings"))
+
+        self._badge_timer = QTimer(self)
+        self._badge_timer.timeout.connect(self.update_badges)
+        self._badge_timer.start(1000)
+        self._fade = None
 
         self._on_drives_changed(self.drives_panel.drives)  # also tidies up any interrupted batch
+        self.show_page("home", animate=False)
+
+    # Pages ----------------------------------------------------------------------
+
+    def _add_page(self, key: str, page: QWidget) -> None:
+        page.setProperty("surface", "page")
+        page.setAttribute(Qt.WA_StyledBackground, True)
+        self.pages[key] = page
+        self.stack.addWidget(page)
+
+    def _plain_page(self, header: QWidget, body: QWidget) -> QWidget:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(theme.SPACE["xxl"], theme.SPACE["xl"], theme.SPACE["xl"], theme.SPACE["l"])
+        lay.setSpacing(theme.SPACE["l"])
+        lay.addWidget(header)
+        lay.addWidget(body, 1)
+        return page
+
+    def _tool_page(self, header: QWidget, body: QWidget, bottom=None) -> QWidget:
+        """Header on top; the shared 'drives and folders' panel on the left; the tool on the right."""
+        page = QWidget()
+        slot_host = QWidget()
+        slot_host.setMinimumWidth(300)
+        slot_host.setMaximumWidth(420)
+        slot = QVBoxLayout(slot_host)
+        slot.setContentsMargins(0, 0, 0, 0)
+        split = QSplitter()
+        split.addWidget(slot_host)
+        split.addWidget(body)
+        split.setStretchFactor(1, 1)
+        split.setSizes([320, 960])
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(theme.SPACE["xxl"], theme.SPACE["xl"], theme.SPACE["xl"], theme.SPACE["l"])
+        lay.setSpacing(theme.SPACE["l"])
+        lay.addWidget(header)
+        lay.addWidget(split, 1)
+        if bottom is not None:
+            lay.addLayout(bottom)
+        self.source_slots[id(page)] = slot
+        return page
+
+    def _files_page(self) -> QWidget:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(theme.SPACE["xxl"], theme.SPACE["xl"], theme.SPACE["xl"], theme.SPACE["l"])
+        lay.setSpacing(theme.SPACE["l"])
+        lay.addWidget(widgets.PageHeader("Files", "Tools for any files: move a selection into one folder, or add "
+                                         "subtitles to your videos."))
+        row = QHBoxLayout()
+        row.setSpacing(theme.SPACE["l"])
+        for icon_name, title, text, label_, slot in (
+                ("folder-input", "Move files to a folder",
+                 "Pick files or folders and move them into one folder, on the same drive or another one. "
+                 "Copies to another drive are checked before the original goes to the Trash.",
+                 "Move files…", self._move_tool),
+                ("subtitles", "Add subtitles to videos",
+                 "Find subtitles for your movies and episodes (your own files first, then OpenSubtitles.com) "
+                 "and put them inside the video file.", "Add subtitles…", self.renamer.add_subtitles)):
+            card = widgets.Card()
+            card.setMaximumWidth(460)
+            top = QHBoxLayout()
+            top.addWidget(widgets.IconLabel(icon_name, "accent", 28), 0, Qt.AlignTop)
+            top.addWidget(widgets.label(title, "heading"), 1)
+            card.lay.addLayout(top)
+            card.lay.addWidget(widgets.label(text, "muted", wrap=True))
+            b = widgets.button(label_, "primary")
+            b.clicked.connect(slot)
+            card.lay.addWidget(b, 0, Qt.AlignLeft)
+            row.addWidget(card, 1)
+        row.addStretch(1)
+        lay.addLayout(row)
+        lay.addStretch(1)
+        return page
+
+    def current_page(self) -> str:
+        w = self.stack.currentWidget()
+        return next(k for k, p in self.pages.items() if p is w)
+
+    def show_page(self, key: str, animate: bool = True) -> None:
+        page = self.pages[key]
+        slot = self.source_slots.get(id(page))
+        if slot is not None and self.drives_panel.parent() is not slot.parentWidget():
+            slot.addWidget(self.drives_panel)  # one drives panel, shared by the tool pages
+            self.drives_panel.show()
+        if key == "settings" and (self.settings_page.dialog is None or self.stack.currentWidget() is not page):
+            self.settings_page.load()
+        if key == "history":
+            self.history_view.reload()
+        if key == "home":
+            self.home.refresh()
+        self.update_badges()
+        same = self.stack.currentWidget() is page
+        self.stack.setCurrentWidget(page)
+        self.sidebar.select(key)
+        ms = theme.manager().ms("page") if animate and not same else 0
+        if ms:
+            effect = QGraphicsOpacityEffect(page)
+            page.setGraphicsEffect(effect)
+            anim = QPropertyAnimation(effect, b"opacity", self)
+            anim.setDuration(ms)
+            anim.setStartValue(0.0)
+            anim.setEndValue(1.0)
+            anim.setEasingCurve(QEasingCurve.OutCubic)
+            anim.finished.connect(lambda p=page: p.setGraphicsEffect(None))  # no lasting cost
+            anim.start()
+            self._fade = anim
+
+    def resizeEvent(self, ev) -> None:
+        super().resizeEvent(ev)
+        narrow = self.width() < theme.COMPACT_BELOW
+        if not self.sidebar.user_compact and self.sidebar.compact != narrow:
+            self.sidebar.set_compact(narrow)
+
+    def pending_counts(self) -> dict[str, int]:
+        dups = sum(len(v.result.groups) for v in self.dup_views if v.result is not None)
+        out = {"duplicates": dups}
+        for key, view in (("movies", self.renamer), ("photos", self.photos)):
+            model = view.preview.model
+            out[key] = len(model.plan.active()) if model is not None else 0
+        return out
+
+    def pending_total(self) -> int:
+        c = self.pending_counts()
+        return c["movies"] + c["photos"]
+
+    def update_badges(self) -> None:
+        for key, n in self.pending_counts().items():
+            self.sidebar.set_badge(key, n)
+
+    def _theme_changed(self) -> None:
+        if self.current_page() == "home":
+            self.home.refresh()
+
+    # Home actions ---------------------------------------------------------------
+
+    def tidy_drive(self, drive: Drive) -> None:
+        self.show_page("duplicates")
+        self.start_scan([drive.mountpoint])
+
+    def drive_tool(self, key: str, drive: Drive) -> None:
+        if key == "duplicates":
+            self.tidy_drive(drive)
+        elif key == "movies":
+            self.show_page("movies")
+            self.renamer.find([drive.mountpoint])
+        elif key == "photos":
+            self.show_page("photos")
+            self.photos.find([drive.mountpoint])
+
+    def scan_folders(self, folders: list[str]) -> None:
+        self.show_page("duplicates")
+        self.start_scan(folders)
+
+    def undo_batch(self, batch_id: int) -> None:
+        self.history_view.reload()
+        self.history_view.undo(batch_id)
+        self.home.refresh()
+
+    def _batch_applied(self) -> None:
+        self.history_view.reload()
+        self.home.refresh()
+
+    def _restored(self) -> None:
+        self.status.setText("Undone. Scan again to see the files among the duplicates.")
+        self.home.refresh()
 
     # Scanning -----------------------------------------------------------------
 
@@ -149,14 +335,17 @@ class MainWindow(QMainWindow):
         self.bar.setVisible(on)
         self.eta.reset()
 
-    def start_scan(self) -> None:
-        roots = self.drives_panel.selected_roots()
+    def start_scan(self, roots: list[str] | None = None) -> None:
+        if self.control and not self.scan_btn.isEnabled():
+            return  # already busy
+        roots = roots or self.drives_panel.selected_roots()
         if not roots:
             self.status.setText("Tick at least one drive or folder to scan.")
             return
         drives = self.drives_panel.drives
         self.scanned_drives = {d.uuid for d in drives if any(
             r == d.mountpoint or r.startswith(d.mountpoint.rstrip("/") + "/") for r in roots)}
+        self._scan_roots = list(roots)
         self.control = ScanControl()
         self.job = DuplicateScanJob(roots, drives, self.config.excluded, self.config.min_file_size, self.control,
                                     similar=self.config.find_similar_photos,
@@ -208,6 +397,11 @@ class MainWindow(QMainWindow):
         for v in self.dup_views:
             v.set_drives(self.drives_panel.drives)
         self.exact.set_result(dup_res)
+        try:
+            self.stats.update(summarise(scan_res.entries, dup_res.groups, self._scan_roots, self.drives_panel.drives,
+                                        skip=set(dup_res.stale_drives)))
+        except OSError:
+            pass  # the dashboard numbers are a nicety; never let them break a scan
         msg = (f"Done: {len(scan_res.entries):,} files, {len(dup_res.groups):,} duplicate groups, "
                f"{human_size(dup_res.total_wasted)} wasted.")
         for view, res, one, many in (
@@ -300,6 +494,7 @@ class MainWindow(QMainWindow):
         for v in self.dup_views:  # a file can show up in more than one tab
             v.remove_paths(report.trashed_paths)
         self.history_view.reload()
+        self.home.refresh()
         msg = f"Moved {plural(report.trashed, 'file')} to the Trash ({human_size(report.freed)} freed once emptied)."
         if report.cancelled:
             msg = "Stopped. " + msg
@@ -320,10 +515,7 @@ class MainWindow(QMainWindow):
             self.status.setText("Files moved. Undo from the History tab if needed.")
 
     def open_settings(self) -> None:
-        from .settings_dialog import SettingsDialog
-
-        SettingsDialog(self.config, self.drives_panel.drives, self).exec()
-        self.photos.refresh_settings()
+        self.show_page("settings")
 
     def _about(self) -> None:
         QMessageBox.about(
@@ -344,5 +536,11 @@ class MainWindow(QMainWindow):
         if self.control:
             self.control.cancel()
         self.pool.waitForDone(5000)
+        try:
+            theme.manager().changed.disconnect(self._theme_changed)
+        except (RuntimeError, TypeError):
+            pass
+        self._badge_timer.stop()
+        self.drives_panel._timer.stop()  # no mount polling once the window (and its history) is gone
         self.history.close()
         super().closeEvent(event)

@@ -119,10 +119,28 @@ src/mediasweep/
                          new phase resets, pause()/resume(); describe() -> "about 4 min left · done around 14:32".
                          Progress has done/total (0 = unknown); exact search = "Quick check" (files) then
                          "Comparing contents" (bytes, live via full_hash on_bytes). ui/progress.show(bar, eta, ...)
+    scanstats.py         per-drive numbers for Home after each duplicate scan (files, bytes by category, wasted =
+                         extra copies of exact groups, scanned roots) -> cache/drive-stats.json (0600, no file names)
     history.py           history.db (batches, ops: pending->done/failed/skipped/restored, paths relative
                          to drive UUID) + plain-text logs/; write-ahead so crashes can be reconciled
   ui/                    PySide6 only
-    main_window.py       drives panel | tool tabs | scan bar (Scan / Pause / Cancel)
+    theme.py             THE design system: Colours (LIGHT/DARK, WCAG AA checked by tests), SPACE, RADIUS, TYPE,
+                         MOTION_MS; ThemeManager (Fusion + palette + generated stylesheet; follows Qt colorScheme live,
+                         config.ui_theme system/light/dark; reduced motion -> 0 ms). Widgets use roles
+                         (set_role: muted/small/title/heading/keep/trash/review/info), set_kind (primary/big/danger/flat),
+                         colour()/brush()/span(). NO hard-coded colours anywhere else (test_theme checks)
+    icons.py             Lucide SVGs (resources/icons, ISC) recoloured via QIconEngine; file_icon, drive_icon_name
+    widgets.py           painted Card (soft shadow), Badge, UsageBar, Legend, Donut, BarChart, IconLabel, PageHeader,
+                         Stat, EmptyState; button()/tool_button(); OnTheme(owner, fn) for theme-change callbacks
+                         (never connect a lambda to theme.changed: it outlives its widget)
+    sidebar.py           PAGES + Sidebar/NavButton (badges, compact below COMPACT_BELOW, arrows/Enter, focus ring
+                         only for keyboard focus)
+    home.py              HomePage: summary strip (could free / ticked / last change + Undo), DriveCard (usage bar
+                         used/duplicates/free, Tidy this drive, per-tool buttons), donut + bars, empty state, drops
+    settings_page.py     Settings page: Appearance (live) + the SettingsDialog embedded (Save / Revert rebuilds it)
+    main_window.py       Sidebar | QStackedWidget pages (home, duplicates, movies, photos, files, history, settings;
+                         show_page, Ctrl+1-7); one DrivesPanel moved into the current tool page's slot; scan bar on
+                         Duplicates; badges every 1 s (pending_counts); stats saved after each duplicate scan
     drives_panel.py      drive list (polls /proc/self/mountinfo every 2 s), extra folders, exclusions
     dupes_view.py        ExactDupesView(kind="exact"|"similar"|"versions"): tree + preview pane; trash_requested,
                          remove_paths(). DuplicateScanJob(similar=, versions=) fills DupResult.similar/.versions;
@@ -198,6 +216,7 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - Ubuntu 26.04 mounts removable media under /run/media/<user>/ (not /media/<user>/);
   nothing should assume either, always use lsblk mount points.
 - Commit after each phase with tests passing; update this file's Status section.
+- UI colours, sizes and durations come from ui/theme.py only. Text pairs must stay >= 4.5:1 in both themes.
 - CI runs as uid 1001: tests must not assume `.Trash-1000` unless they build Trasher(uid=1000). The release
   container (ubuntu:26.04) is minimal: anything Qt needs for the offline check goes in release.yml's apt list.
 - Releasing: bump the version (pyproject, __init__, README, docs/SETUP.md), commit, push, then
@@ -275,6 +294,9 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - **Area names (0.3.7)**: Settings › Area names groups places under your own name (island, park, region);
   config.area_names. 243 tests + 6 fs.
 - **CI + releases**: GitHub Actions tests every push; tags publish the .deb as a GitHub Release.
+- **Redesign phase 1 (mockup)**: theme tokens + generated stylesheet, light/dark following Ubuntu live, Lucide icons,
+  new app icon, sidebar shell, Home dashboard with drive cards and charts. Tool pages keep their old insides (restyled)
+  until phases 2-7. `demo/screenshots.py --set shell --themes light,dark --out DIR`. 264 tests + 6 fs.
 - **Phone import (0.4.0)**: Photos & Videos > Import from phone… (gvfs MTP/PTP, copy-only, earlier imports and
   library copies skipped, phone thumbnails made in the background). 252 tests + 6 fs. Not yet tried with a real
   phone.

@@ -11,13 +11,17 @@ def main() -> int:
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication
 
+    from .core.config import Config
+    from .ui import theme
     from .ui.main_window import MainWindow
 
     app = QApplication(sys.argv)
     app.setApplicationName("mediasweep")
     app.setDesktopFileName("mediasweep")
     app.setWindowIcon(QIcon.fromTheme("mediasweep", QIcon(str(files("mediasweep") / "resources" / "mediasweep.svg"))))
-    win = MainWindow()
+    config = Config.load()
+    theme.install(app, config.ui_theme)
+    win = MainWindow(config)
     win.show()
     return app.exec()
 

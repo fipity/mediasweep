@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 
 from ..core.dupes.trash_runner import TrashPlan, TrashReport
 from .fmt import human_size
+from . import theme
 
 
 class ConfirmTrashDialog(QDialog):
@@ -27,7 +28,10 @@ class ConfirmTrashDialog(QDialog):
         head.setWordWrap(True)
         self.warning = QLabel(warning)
         self.warning.setWordWrap(True)
-        self.warning.setStyleSheet("color: #b35c00; font-weight: bold")
+        theme.set_role(self.warning, "review")
+        f = self.warning.font()
+        f.setBold(True)
+        self.warning.setFont(f)
         self.warning.setVisible(bool(warning))
 
         table = QTableWidget(len(plan.drives), 5)
@@ -44,7 +48,7 @@ class ConfirmTrashDialog(QDialog):
             for col, text in enumerate(cells):
                 it = QTableWidgetItem(text)
                 if s.problem:
-                    it.setForeground(Qt.red)
+                    it.setForeground(theme.brush("trash"))
                 table.setItem(row, col, it)
         table.horizontalHeader().setSectionResizeMode(4, QHeaderView.Stretch)
         table.resizeColumnsToContents()
@@ -53,7 +57,7 @@ class ConfirmTrashDialog(QDialog):
         note = QLabel("Files on USB and external drives go to that drive's own hidden Trash folder "
                       "(.Trash-1000), so nothing is copied onto the laptop.")
         note.setWordWrap(True)
-        note.setStyleSheet("color: #555")
+        theme.set_role(note, "muted")
 
         files = QTreeWidget()
         files.setHeaderLabels(["File", "Size"])
@@ -126,7 +130,7 @@ class TrashDoneDialog(QDialog):
         how = QLabel("To get the space back, open the Trash in Files and choose <b>Empty</b>. "
                      "A USB or external drive's Trash is only emptied while that drive is plugged in.")
         how.setWordWrap(True)
-        how.setStyleSheet("color: #555")
+        theme.set_role(how, "muted")
 
         lay = QVBoxLayout(self)
         lay.addWidget(head)

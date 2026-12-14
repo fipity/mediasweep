@@ -28,6 +28,7 @@ from .progress import show as show_progress
 from .preview_table import PreviewTable
 from .thumb_loader import loader
 from .workers import ApplyJob, PhotoScanJob, PlacesDownloadJob
+from . import theme
 
 _thumbs: dict[str, QPixmap | None] = {}
 _QT_READABLE = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".tif", ".tiff", ".bmp"}
@@ -76,7 +77,7 @@ class PlacesDialog(QDialog):
         self.world.setChecked(True)
         credit = QLabel(pl.ATTRIBUTION)
         credit.setWordWrap(True)
-        credit.setStyleSheet("color: #666")
+        theme.set_role(credit, "small")
         self.eta = Eta()
         self.bar = QProgressBar()
         self.bar.setVisible(False)
@@ -270,9 +271,9 @@ class PhotosView(QWidget):
         if lib:
             self.lib_label.setText(f"<b>{lib.replace(os.path.expanduser('~'), '~', 1)}</b>")
         elif self.config.photo_library_drive:
-            self.lib_label.setText("<span style='color:#c0392b'>library drive not connected</span>")
+            self.lib_label.setText(theme.span("library drive not connected", "trash"))
         else:
-            self.lib_label.setText("<span style='color:#c0392b'>choose a library folder</span>")
+            self.lib_label.setText(theme.span("choose a library folder", "trash"))
         ready = self.places.sources()
         self.places_btn.setText("Update place names…" if ready else "Download place names…")
         h = self.config.home_area
@@ -330,8 +331,8 @@ class PhotosView(QWidget):
         self.bar.setVisible(on)
         self.preview.apply_btn.setEnabled(not on and bool(self.preview.model and self.preview.model.plan.active()))
 
-    def find(self) -> None:
-        roots = self.drives_panel.selected_roots()
+    def find(self, roots: list[str] | None = None) -> None:
+        roots = roots or self.drives_panel.selected_roots()
         if not roots:
             self.status.setText("Tick at least one drive or folder on the left first.")
             return
@@ -480,8 +481,8 @@ class PhotosView(QWidget):
             msg += (f" {dupes:,} exact cop{'y' if dupes == 1 else 'ies'} of photos already in your library "
                     f"(or sorted once in this batch) will be left where {'it is' if dupes == 1 else 'they are'}.")
         if not found.exiftool:
-            msg += (" <span style='color:#c0392b'>exiftool isn't installed, so camera dates and GPS can't be read: "
-                    "sudo apt install libimage-exiftool-perl</span>")
+            msg += " " + theme.span("exiftool isn't installed, so camera dates and GPS can't be read: "
+                                    "sudo apt install libimage-exiftool-perl", "trash")
         elif not self.places.ready and no_place:
             msg += " Download place names to name the event folders."
         self.status.setText(msg)

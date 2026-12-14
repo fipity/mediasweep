@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 from ..core.config import Config
 from ..core.drives import Drive
 from .fmt import fs_label
+from . import theme
 
 
 class SettingsDialog(QDialog):
@@ -43,7 +44,7 @@ class SettingsDialog(QDialog):
                      "request an API key. It's stored only in ~/.config/mediasweep/config.toml "
                      "(readable only by you).")
         how.setWordWrap(True)
-        how.setStyleSheet("color: #555")
+        theme.set_role(how, "muted")
         env_note = QLabel()
         if not config.tmdb_api_key and config.tmdb_key():
             env_note.setText("A key from TMDB_API_KEY / .env is being used for now.")
@@ -184,7 +185,7 @@ class SettingsDialog(QDialog):
             self.table.setItem(row, 1, QTableWidgetItem(fs_label(d.fstype)))
             item = QTableWidgetItem(shown)
             if rel is None:
-                item.setForeground(Qt.gray)
+                item.setForeground(theme.brush("faint"))
             self.table.setItem(row, 2, item)
             btns = QWidget()
             h = QHBoxLayout(btns)
@@ -249,7 +250,7 @@ class SettingsDialog(QDialog):
                      "download about 20 subtitles a day. Subtitle files you already have are used without "
                      "downloading.")
         how.setWordWrap(True)
-        how.setStyleSheet("color: #555")
+        theme.set_role(how, "muted")
         w = QWidget()
         f = QFormLayout(w)
         f.addRow("OpenSubtitles API key:", key_row)

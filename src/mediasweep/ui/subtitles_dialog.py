@@ -20,6 +20,7 @@ from .fmt import human_size
 from ..core.eta import Eta
 from .progress import show as show_progress
 from .preview_table import PreviewTable
+from . import theme
 
 
 def plural(n: int, word: str) -> str:
@@ -220,7 +221,7 @@ class SubtitlesDialog(QDialog):
         if "Traceback" in text:
             QMessageBox.warning(self, "Error", text[-3000:])
         else:
-            self.status.setText(f"<span style='color:#c0392b'>{text}</span>")
+            self.status.setText(theme.span(text, "trash"))
 
     def find(self) -> None:
         roots = self.drives_panel.selected_roots()
@@ -252,7 +253,7 @@ class SubtitlesDialog(QDialog):
         if stats.unreadable:
             msg += f" {len(stats.unreadable)} couldn't be read: " + "; ".join(stats.unreadable[:3])
         if stats.errors:
-            msg += f" <span style='color:#c0392b'>{stats.errors[0]}</span>"
+            msg += " " + theme.span(stats.errors[0], "trash")
         self.status.setText(msg)
         self.preview.apply_btn.setEnabled(bool(plan.active()))
 

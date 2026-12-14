@@ -15,7 +15,7 @@ import os
 from PySide6.QtCore import (
     QAbstractAnimation, QByteArray, QEasingCurve, QPointF, QRectF, Qt, QTimer, QUrl, QVariantAnimation, Signal,
 )
-from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QPixmap, QTransform
+from PySide6.QtGui import QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QPixmap, QTransform
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import (
     QCheckBox, QGraphicsEllipseItem, QGraphicsItem, QGraphicsScene, QGraphicsView, QHBoxLayout, QLabel, QMenu,
@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 from shiboken6 import isValid
 
 from ..core import paths
+from . import theme
 
 TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
 USER_AGENT = "mediasweep/0.1 (desktop photo organiser; Linux)"
@@ -98,19 +99,21 @@ class _Marker(QGraphicsItem):
 
     def paint(self, painter: QPainter, option, widget=None) -> None:
         painter.setRenderHint(QPainter.Antialiasing)
-        painter.setPen(QPen(Qt.white, 1.5))
-        painter.setBrush(QColor("#d35400" if self.selected else "#2f6fb5"))
+        painter.setPen(QPen(theme.colour("card"), 1.5))
+        painter.setBrush(theme.colour("accent" if self.selected else "info"))
         painter.drawEllipse(QPointF(0, 0), self.r, self.r)
         if self.count > 1:
-            painter.setPen(Qt.white)
+            painter.setPen(theme.colour("on_accent" if self.selected else "card"))
             painter.setFont(self.BOLD)
             painter.drawText(QRectF(-self.r, -self.r, 2 * self.r, 2 * self.r), Qt.AlignCenter, str(self.count))
         if self.show_label and self.label:
             rect = self.label_rect()
             painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor(255, 255, 255, 215))
+            bg = theme.colour("card")
+            bg.setAlpha(225)
+            painter.setBrush(bg)
             painter.drawRoundedRect(rect, 3, 3)
-            painter.setPen(QColor("#1d2b36"))
+            painter.setPen(theme.colour("text"))
             painter.setFont(self.FONT)
             painter.drawText(rect, Qt.AlignCenter, self.label)
 
@@ -130,7 +133,7 @@ class _Canvas(QGraphicsView):
         self.setViewportUpdateMode(QGraphicsView.SmartViewportUpdate)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.setBackgroundBrush(QColor("#eef2f5"))
+        self.setBackgroundBrush(theme.colour("map_bg"))
         self.anim = QVariantAnimation(self)
         self.anim.setStartValue(0.0)
         self.anim.setEndValue(1.0)
@@ -260,7 +263,7 @@ class MapView(QWidget):
         self.credit.setOpenExternalLinks(True)
         self.note = QLabel("Offline map: dots are events (a number = several close together). "
                            "Scroll or double-click to zoom, drag to move.")
-        self.note.setStyleSheet("color: #666")
+        theme.set_role(self.note, "small")
         bar = QHBoxLayout()
         bar.addWidget(self.online)
         bar.addWidget(fit)
@@ -304,8 +307,8 @@ class MapView(QWidget):
             d = QGraphicsEllipseItem(-3, -3, 6, 6)
             d.setPos(project(lat, lon))
             d.setFlag(QGraphicsEllipseItem.ItemIgnoresTransformations)
-            d.setBrush(QBrush(QColor("#e67e22")))
-            d.setPen(QPen(Qt.white, 1))
+            d.setBrush(theme.brush("accent"))
+            d.setPen(QPen(theme.colour("card"), 1))
             d.setZValue(9)
             self.scene.addItem(d)
             self._points.append(d)
@@ -463,7 +466,7 @@ class MapView(QWidget):
             return
         lon_span = rect.width() / WORLD * 360
         step = next(s for s in (0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 30, 60) if lon_span / s <= 12)
-        pen = QPen(QColor("#c9d3dc"))
+        pen = QPen(theme.colour("map_grid"))
         pen.setCosmetic(True)
         lon = math.floor((rect.left() / WORLD * 360 - 180) / step) * step
         while lon <= rect.right() / WORLD * 360 - 180:

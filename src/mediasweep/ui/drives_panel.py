@@ -6,7 +6,7 @@ import os
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
-    QFileDialog, QHBoxLayout, QInputDialog, QLabel, QListWidget, QPushButton,
+    QFileDialog, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QListWidget, QPushButton,
     QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -15,6 +15,14 @@ from ..core.drives import Drive, list_drives, mount_signature
 from .fmt import fs_label, human_size
 
 ROLE_KEY = Qt.UserRole + 1
+
+
+def _heading(text: str) -> QLabel:
+    from . import theme
+
+    lbl = QLabel(text)
+    theme.set_role(lbl, "heading")
+    return lbl
 
 
 class DrivesPanel(QWidget):
@@ -30,6 +38,8 @@ class DrivesPanel(QWidget):
         self.tree.setHeaderLabels(["Scan", "Size", "Free", "Type"])
         self.tree.setRootIsDecorated(False)
         self.tree.setTextElideMode(Qt.ElideMiddle)
+        self.tree.header().setStretchLastSection(False)
+        self.tree.header().setSectionResizeMode(0, QHeaderView.Stretch)  # the name gets the room
         self.tree.itemChanged.connect(self._save_ticks)
 
         add_btn = QPushButton("Add folder…")
@@ -42,9 +52,10 @@ class DrivesPanel(QWidget):
 
         self.excludes = QListWidget()
         self.excludes.addItems(config.excluded)
-        ex_add = QPushButton("Skip a folder…")
+        ex_add = QPushButton("Folder…")
+        ex_add.setToolTip("Skip a folder: it and everything in it is never scanned")
         ex_add.clicked.connect(self._add_exclude)
-        ex_pat = QPushButton("Skip a name…")
+        ex_pat = QPushButton("Name…")
         ex_pat.setToolTip("Skip every folder with this name, e.g. node_modules")
         ex_pat.clicked.connect(self._add_exclude_name)
         ex_rm = QPushButton("Remove")
@@ -54,10 +65,11 @@ class DrivesPanel(QWidget):
             ex_row.addWidget(b)
 
         lay = QVBoxLayout(self)
-        lay.addWidget(QLabel("<b>Drives and folders to scan</b>"))
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(_heading("Drives and folders to scan"))
         lay.addWidget(self.tree, 3)
         lay.addLayout(row)
-        lay.addWidget(QLabel("<b>Skipped folders</b>"))
+        lay.addWidget(_heading("Skipped folders"))
         lay.addWidget(self.excludes, 2)
         lay.addLayout(ex_row)
 

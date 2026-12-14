@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
     QPushButton, QVBoxLayout, QWidget,
 )
+from . import theme
 
 
 def describe(area: dict) -> str:
@@ -39,11 +40,11 @@ class AreaDialog(QDialog):
         self.members = QListWidget()
         remove = QPushButton("Remove place")
         self.problem = QLabel()
-        self.problem.setStyleSheet("color: #c0392b")
+        theme.set_role(self.problem, "trash")
         hint = QLabel("Photos taken in any of these places get the area's name instead "
                       "(a renamed event keeps your own name).")
         hint.setWordWrap(True)
-        hint.setStyleSheet("color: #555")
+        theme.set_role(hint, "muted")
 
         self.search.textChanged.connect(self._search)
         self.results.itemClicked.connect(self._add)

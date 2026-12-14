@@ -329,6 +329,7 @@ a `.env` file for development (see `.env.example`). Never commit a real key.
 MIT. See [LICENSE](LICENSE). The .deb also contains third-party packages under
 their own licences (listed in `/usr/share/doc/mediasweep/copyright`), among them
 pillow-heif for HEIC photos, which bundles libheif and libde265 (LGPLv3) and x265 (GPLv2+).
+Icons: [Lucide](https://lucide.dev) (ISC; parts from Feather, MIT).
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
 

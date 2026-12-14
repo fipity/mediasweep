@@ -18,6 +18,7 @@ from ..core.eta import Eta
 from .progress import show as show_progress
 from .preview_table import PreviewTable
 from .workers import ApplyJob
+from . import theme
 
 
 class MoveFilesDialog(QDialog):
@@ -56,7 +57,7 @@ class MoveFilesDialog(QDialog):
                       "checked byte-for-byte, and only then is the original moved to its drive's Trash. "
                       "Names are adjusted to suit the target drive (e.g. no ':' or '?' on FAT/exFAT/NTFS).")
         info.setWordWrap(True)
-        info.setStyleSheet("color: #555")
+        theme.set_role(info, "muted")
 
         self.preview = PreviewTable(apply_label="Apply")
         self.preview.apply_requested.connect(self.apply)

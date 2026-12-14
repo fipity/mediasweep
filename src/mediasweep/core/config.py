@@ -72,6 +72,8 @@ class Config:
     find_similar_photos: bool = True
     find_movie_versions: bool = True
     similarity_threshold: int = 8      # dHash bits (of 64) that may differ for photos to count as similar
+    # Look ---------------------------------------------------------------------
+    ui_theme: str = "system"           # "system" (follow Ubuntu's light/dark setting), "light" or "dark"
 
     @classmethod
     def path(cls) -> Path:

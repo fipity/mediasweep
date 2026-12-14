@@ -6,7 +6,7 @@ from __future__ import annotations
 import os
 
 from PySide6.QtCore import QSize, Qt, QUrl, Signal
-from PySide6.QtGui import QBrush, QColor, QDesktopServices, QImageReader, QPixmap
+from PySide6.QtGui import QDesktopServices, QImageReader, QPixmap
 from PySide6.QtWidgets import (
     QComboBox, QHBoxLayout, QLabel, QPushButton, QSplitter, QTreeWidget, QTreeWidgetItem,
     QVBoxLayout, QWidget,
@@ -18,6 +18,7 @@ from ..core.dupes.exact import DupFile, DupGroup, DupResult
 from ..core.dupes.rules import KEEP_RULES, apply_rule, can_select
 from .fmt import human_size, human_time
 from .thumb_loader import loader
+from . import theme
 
 
 def plural_word(n: int, word: str) -> str:
@@ -190,7 +191,7 @@ class ExactDupesView(QWidget):
         split.setStretchFactor(1, 1)
 
         self.notice = QLabel()
-        self.notice.setStyleSheet("color: #b35c00")
+        theme.set_role(self.notice, "review")
         self.trash_btn = QPushButton("Move selected to Trash…")
         self.trash_btn.setEnabled(False)
         self.trash_btn.setToolTip("Shows exactly what will move, per drive, before anything happens.")
@@ -240,7 +241,7 @@ class ExactDupesView(QWidget):
         if r is None:
             self.tree.blockSignals(False)
             return
-        grey = QBrush(QColor("#888888"))
+        grey = theme.brush("faint")
         cols = self.tree.columnCount()
         for g in r.groups:
             n = len(g.files)
@@ -259,7 +260,7 @@ class ExactDupesView(QWidget):
             gi.setFont(0, font)
             if g.note:
                 gi.setToolTip(0, g.note)
-                gi.setForeground(1, QBrush(QColor("#b35c00")))
+                gi.setForeground(1, theme.brush("review"))
             gi.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
             for f in g.files:
                 stale = r.is_stale(f)

@@ -23,3 +23,23 @@ def human_time(mtime_ns: int) -> str:
 def fs_label(fstype: str) -> str:
     f = fstype.lower()
     return {"vfat": "FAT32", "exfat": "exFAT", "ntfs": "NTFS", "ntfs3": "NTFS", "fuseblk": "NTFS"}.get(f, f)
+
+
+def ago(ts: float, now: float | None = None) -> str:
+    """'just now', '5 min ago', '3 hours ago', 'yesterday', '4 days ago', or the date."""
+    import time
+
+    secs = max(0.0, (time.time() if now is None else now) - ts)
+    if secs < 60:
+        return "just now"
+    if secs < 3600:
+        return f"{int(secs // 60)} min ago"
+    if secs < 86400:
+        h = int(secs // 3600)
+        return f"{h} hour{'s' if h != 1 else ''} ago"
+    days = int(secs // 86400)
+    if days == 1:
+        return "yesterday"
+    if days < 14:
+        return f"{days} days ago"
+    return dt.datetime.fromtimestamp(ts).strftime("%Y-%m-%d")

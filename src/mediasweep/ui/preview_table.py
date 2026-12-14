@@ -7,17 +7,15 @@ import os
 from collections.abc import Callable
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSortFilterProxyModel, Qt, QTimer, Signal
-from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import (
     QComboBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton, QTableView, QVBoxLayout, QWidget,
 )
 
 from ..core.plan import FileMove, Plan, validate
 from .fmt import human_size
+from . import theme
 
 COLS = ["", "Now", "Will become", "Details", "Problem"]
-RED = QBrush(QColor("#c0392b"))
-GREY = QBrush(QColor("#888888"))
 
 
 def where(path: str, drive) -> str:
@@ -83,9 +81,9 @@ class PreviewModel(QAbstractTableModel):
             return f"{m.src}\n→ {'Trash' if m.action == 'trash' else m.dst}" + ("\n\n" + "\n".join(m.problems) if m.problems else "")
         if role == Qt.ForegroundRole:
             if c == 4 and m.problems:
-                return RED
+                return theme.brush("trash")
             if m.problems or not m.checked:
-                return GREY
+                return theme.brush("faint")
         if role == Qt.UserRole:  # used by the filter
             return "problem" if m.problems else ("ticked" if m.checked else "unticked")
         return None
@@ -187,7 +185,7 @@ class PreviewTable(QWidget):
         self.apply_btn.clicked.connect(lambda: self.model and self.apply_requested.emit(self.model.plan))
         note = QLabel(f"Nothing changes until you click {apply_label.replace('&&', '&')}. "
                       "Every batch can be undone from History.")
-        note.setStyleSheet("color: #555")
+        theme.set_role(note, "muted")
         bottom = QHBoxLayout()
         bottom.addWidget(note, 1)
         bottom.addWidget(self.apply_btn)
@@ -256,6 +254,6 @@ class PreviewTable(QWidget):
         size = sum(m.size for m in active)
         text = f"<b>{len(active)}</b> of {len(plan.moves)} ticked ({human_size(size)})"
         if plan.problem_count:
-            text += f" · <span style='color:#c0392b'>{plan.problem_count} with problems (left alone)</span>"
+            text += " · " + theme.span(f"{plan.problem_count} with problems (left alone)", "trash")
         self.summary.setText(text)
         self.apply_btn.setEnabled(bool(active))

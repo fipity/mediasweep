@@ -21,6 +21,7 @@ from ..core.eta import Eta
 from .progress import show as show_progress
 from .preview_table import PreviewTable
 from .workers import ApplyJob, RenamerJob
+from . import theme
 
 _pix_cache: dict[str, QPixmap] = {}
 
@@ -246,8 +247,8 @@ class RenamerView(QWidget):
         self.bar.setVisible(on)
         self.preview.apply_btn.setEnabled(not on and bool(self.preview.model and self.preview.model.plan.active()))
 
-    def find(self) -> None:
-        roots = self.drives_panel.selected_roots()
+    def find(self, roots: list[str] | None = None) -> None:
+        roots = roots or self.drives_panel.selected_roots()
         if not roots:
             self.status.setText("Tick at least one drive or folder on the left first.")
             return
@@ -286,7 +287,7 @@ class RenamerView(QWidget):
             k = len(found.personal)
             msg += f" {k} phone/camera video{' was' if k == 1 else 's were'} left for the photo sorter."
         if warning:
-            msg += f" <span style='color:#c0392b'>{warning}</span>"
+            msg += " " + theme.span(warning, "trash")
         if any("library folder" in p for m in plan.moves for p in m.problems):
             msg += " Some drives have no library folder yet: set one in Settings."
         self.status.setText(msg)

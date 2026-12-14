@@ -32,7 +32,7 @@ mediasweep = "mediasweep.app:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-mediasweep = ["resources/*.svg"]
+mediasweep = ["resources/*.svg", "resources/icons/*.svg", "resources/icons/LICENSE"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QImage, QImageReader, QPainter, QPixmap
+from PySide6.QtGui import QImage, QImageReader, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QDialog, QGraphicsPixmapItem, QGraphicsScene, QGraphicsView, QHBoxLayout, QLabel, QPushButton,
     QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
@@ -19,6 +19,7 @@ from ..core.dupes.exact import DupFile, DupGroup
 from ..core.dupes.rules import can_select
 from ..core.media import thumbs
 from .fmt import human_size, human_time
+from . import theme
 
 MAX_SIDE = 6000        # larger photos are loaded scaled down to this (keeps memory sane)
 SHARP_SIDE = 1024      # sharpness is measured on a copy this size, the same for every photo
@@ -99,7 +100,7 @@ class SyncView(QGraphicsView):
         self.setRenderHints(QPainter.SmoothPixmapTransform | QPainter.Antialiasing)
         self.setDragMode(QGraphicsView.ScrollHandDrag)
         self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
-        self.setBackgroundBrush(QColor("#2b2b2b"))
+        self.setBackgroundBrush(theme.colour("canvas"))
         self.setMinimumSize(280, 200)
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)   # fit the window, never push it
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)       # dragging still pans
@@ -185,7 +186,10 @@ class Panel(QWidget):
         self.view.setVisible(not pix.isNull())
         self.sharp = None if stale or pix.isNull() else sharpness(f.path)
         self.badges = QLabel()
-        self.badges.setStyleSheet("color: #1e7e34; font-weight: bold")
+        theme.set_role(self.badges, "keep")
+        bf = self.badges.font()
+        bf.setBold(True)
+        self.badges.setFont(bf)
         self.info = QLabel()
         self.info.setWordWrap(True)
         self.info.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -217,7 +221,7 @@ class Panel(QWidget):
         self.trash.blockSignals(True)
         self.trash.setChecked(on)
         self.trash.blockSignals(False)
-        self.setStyleSheet("Panel { background: #f8d7da; }" if on else "")
+        self.setStyleSheet(f"Panel {{ background: {theme.tint('trash', 0.16).name()}; }}" if on else "")
         self.setAttribute(Qt.WA_StyledBackground, True)
 
 
@@ -259,7 +263,7 @@ class CompareDialog(QDialog):
         self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)  # many photos scroll sideways only
         self.scroll.setWidget(holder)
         self.notice = QLabel()
-        self.notice.setStyleSheet("color: #b35c00")
+        theme.set_role(self.notice, "review")
         bottom = QHBoxLayout()
         bottom.addWidget(self.notice, 1)
         bottom.addWidget(self.prev_btn)
