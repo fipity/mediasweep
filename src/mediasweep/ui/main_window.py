@@ -129,6 +129,7 @@ class MainWindow(QMainWindow):
         file_menu.addAction("Quit").triggered.connect(self.close)
         tools = self.menuBar().addMenu("&Tools")
         tools.addAction("Move files to a folder…").triggered.connect(self._move_tool)
+        tools.addAction("Add subtitles to videos…").triggered.connect(self.renamer.add_subtitles)
         about = self.menuBar().addMenu("&Help").addAction("About mediasweep")
         about.triggered.connect(self._about)
 

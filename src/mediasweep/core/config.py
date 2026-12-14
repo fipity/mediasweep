@@ -1,6 +1,6 @@
 """User settings, stored as TOML in ~/.config/mediasweep/config.toml (mode 0600).
 
-The TMDB key lives here (or in the TMDB_API_KEY environment variable / a dev
+The TMDB key and the OpenSubtitles key/login live here (or in the TMDB_API_KEY environment variable / a dev
 .env file), never in the repository.
 """
 
@@ -51,6 +51,12 @@ class Config:
     move_subtitles: bool = True        # subtitles move and are renamed with their video
     remove_empty_folders: bool = True  # remove release folders left empty (undoable)
     clean_junk: bool = False           # .nfo/.txt/.url/.exe/samples in release folders -> Trash
+    # Subtitles from OpenSubtitles.com, embedded into the video file
+    opensubtitles_api_key: str = ""
+    opensubtitles_username: str = ""
+    opensubtitles_password: str = ""   # config.toml is 0600; leave empty to use OPENSUBTITLES_PASSWORD
+    subtitle_languages: list[str] = field(default_factory=lambda: ["en"])  # ISO 639-1, e.g. ["en", "fr"]
+    subtitle_hearing_impaired: bool = False  # prefer SDH subtitles (sound descriptions)
     # Photo & video sorter
     photo_library_drive: str = ""      # drive UUID of the photo library folder
     photo_library_rel: str = ""        # its path relative to that drive
@@ -86,6 +92,15 @@ class Config:
         (An environment key is used but never written into config.toml.)"""
         return self.tmdb_api_key or os.environ.get("TMDB_API_KEY") or _dotenv().get("TMDB_API_KEY", "")
 
+    def opensubs_key(self) -> str:
+        return self.opensubtitles_api_key or _env("OPENSUBTITLES_API_KEY")
+
+    def opensubs_user(self) -> str:
+        return self.opensubtitles_username or _env("OPENSUBTITLES_USERNAME")
+
+    def opensubs_password(self) -> str:
+        return self.opensubtitles_password or _env("OPENSUBTITLES_PASSWORD")
+
     def save(self) -> None:
         p = self.path()
         paths.ensure(p.parent)
@@ -96,6 +111,10 @@ class Config:
             tomli_w.dump(data, fh)
         os.replace(tmp, p)
         os.chmod(p, 0o600)
+
+
+def _env(name: str) -> str:
+    return os.environ.get(name) or _dotenv().get(name, "")
 
 
 def _dotenv() -> dict[str, str]:

@@ -58,13 +58,15 @@ EXTRA_COLUMNS = {
     "trash_info_rel": "TEXT",
     "mtime_ns": "INTEGER",        # mtime of the result, to check nothing changed before undo
     "hash": "TEXT",               # BLAKE3 of verified copies
+    "dst_size": "INTEGER",        # remux: size of the new file (the original's size is in size)
 }
 
 # op status values
 PENDING, DONE, FAILED, SKIPPED, RESTORED = "pending", "done", "failed", "skipped", "restored"
 UNDONE = RESTORED  # one word for "put back", whatever the operation was
 # op kinds: "trash", "move" (same drive), "copy_move" (other drive: copy, verify, trash original), "mkdir",
-# "rmdir" (an empty folder the batch left behind; undo recreates it)
+# "rmdir" (an empty folder the batch left behind; undo recreates it), "remux" (subtitles embedded: a new,
+# verified file at dst_rel; the original in its drive's Trash at trash_rel)
 
 
 @dataclass
@@ -101,6 +103,7 @@ class Op:
     trash_info_rel: str | None = None
     mtime_ns: int | None = None
     hash: str | None = None
+    dst_size: int | None = None
 
     @property
     def target_drive(self) -> str:
@@ -108,7 +111,7 @@ class Op:
 
 
 OP_COLUMNS = ("id, batch_id, seq, op, status, drive_uuid, drive_label, src_rel, dst_rel, info_rel, "
-              "size, freed, error, dst_drive_uuid, dst_drive_label, trash_rel, trash_info_rel, mtime_ns, hash")
+              "size, freed, error, dst_drive_uuid, dst_drive_label, trash_rel, trash_info_rel, mtime_ns, hash, dst_size")
 
 
 def default_path() -> Path:
@@ -166,14 +169,14 @@ class History:
     def finish_op(self, op_id: int, status: str, dst_rel: str | None = None,
                   info_rel: str | None = None, freed: int = 0, error: str | None = None,
                   trash_rel: str | None = None, trash_info_rel: str | None = None,
-                  mtime_ns: int | None = None, hash: str | None = None) -> None:
+                  mtime_ns: int | None = None, hash: str | None = None, dst_size: int | None = None) -> None:
         self.conn.execute(
             """UPDATE ops SET status=?, dst_rel=COALESCE(?, dst_rel), info_rel=COALESCE(?, info_rel),
                freed=?, error=?, updated=?, trash_rel=COALESCE(?, trash_rel),
                trash_info_rel=COALESCE(?, trash_info_rel), mtime_ns=COALESCE(?, mtime_ns),
-               hash=COALESCE(?, hash) WHERE id=?""",
+               hash=COALESCE(?, hash), dst_size=COALESCE(?, dst_size) WHERE id=?""",
             (status, dst_rel, info_rel, freed, error, time.time(), trash_rel, trash_info_rel,
-             mtime_ns, hash, op_id))
+             mtime_ns, hash, dst_size, op_id))
         self.conn.commit()
         self._log_op(op_id)
 

@@ -188,6 +188,9 @@ class RenamerView(QWidget):
         settings.clicked.connect(self.open_settings)
         self.match_btn = QPushButton("Change match…")
         self.match_btn.clicked.connect(self.change_match)
+        self.subs_btn = QPushButton("Add subtitles…")
+        self.subs_btn.setToolTip("Embed subtitles (yours, or from OpenSubtitles.com) into movies and episodes")
+        self.subs_btn.clicked.connect(self.add_subtitles)
         self.stop_btn = QPushButton("Stop")
         self.stop_btn.clicked.connect(lambda: self.control and self.control.cancel())
         self.stop_btn.setVisible(False)
@@ -197,6 +200,7 @@ class RenamerView(QWidget):
         top = QHBoxLayout()
         top.addWidget(self.find_btn)
         top.addWidget(self.match_btn)
+        top.addWidget(self.subs_btn)
         top.addWidget(settings)
         top.addWidget(self.stop_btn)
         top.addWidget(self.bar)
@@ -298,6 +302,14 @@ class RenamerView(QWidget):
         renamer.rebuild(model.plan, self.drives_panel.drives, self.config)
         self.preview.set_plan(model.plan)
         self.status.setText("Preview updated.")
+
+    def add_subtitles(self) -> None:
+        from .subtitles_dialog import SubtitlesDialog
+
+        dlg = SubtitlesDialog(self.drives_panel, self.config, self.open_settings, self)
+        dlg.exec()
+        if dlg.applied_batch is not None:
+            self.applied.emit()
 
     def change_match(self) -> None:
         row = self.preview.current_row()

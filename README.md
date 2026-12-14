@@ -145,6 +145,27 @@ All screenshots use the made-up demo folder (see *Try it with demo files*).
   folder that holds nothing but the movie or show being moved, and only if that
   video is being moved too. Your own notes elsewhere are never touched.
 - Apply, then undo from History, like every other change.
+- **Add subtitles…** (on this tab, or Tools menu) embeds subtitles *into* the
+  video files, for every movie and episode in the ticked folders that doesn't
+  already carry your languages (File → Settings → Subtitles, e.g. `en, fr`):
+  - a subtitle file you already have next to the video (`Movie.en.srt`) is used
+    first; otherwise the best match on [OpenSubtitles.com](https://www.opensubtitles.com)
+    is downloaded: the one made for that exact file (matched by its fingerprint)
+    when there is one, then the same movie by TMDB id, then by title and year.
+    Title-only matches are left unticked for you to check.
+  - The preview shows what each video gets. Nothing is downloaded until you
+    click **Embed subtitles** (only ticked rows count against your daily limit).
+  - ffmpeg copies the picture and sound as they are (no re-encoding) into a
+    new file with the extra track(s), checks it (same tracks, same length), and
+    only then moves the original to the drive's Trash. `.mkv` stays `.mkv`,
+    `.mp4` stays `.mp4` (MP4 text subtitles), `.avi` and others become `.mkv`.
+    The file keeps its date. Undo in History puts the original back.
+  - Until you empty the Trash, each video takes its space twice; the preview
+    checks there's room.
+  - Needs ffmpeg, a free OpenSubtitles account and an API key from
+    [opensubtitles.com/consumers](https://www.opensubtitles.com/consumers),
+    entered in Settings → Subtitles (free accounts: about 20 downloads a day).
+    Your own subtitle files are embedded without an account.
 - TMDB answers and posters are cached in `~/.cache/mediasweep/`, so a second
   look-up of the same folder is instant and works offline.
 
@@ -184,8 +205,8 @@ All screenshots use the made-up demo folder (see *Try it with demo files*).
 ## Install (Ubuntu .deb)
 
 ```bash
-packaging/build-deb.sh            # makes dist/mediasweep_0.1.1_amd64.deb (needs internet for PyPI)
-sudo apt install ./dist/mediasweep_0.1.1_amd64.deb
+packaging/build-deb.sh            # makes dist/mediasweep_0.2.0_amd64.deb (needs internet for PyPI)
+sudo apt install ./dist/mediasweep_0.2.0_amd64.deb
 ```
 
 The package installs to `/opt/mediasweep` with its own Python environment
@@ -232,9 +253,14 @@ a `.env` file for development (see `.env.example`). Never commit a real key.
 ## Privacy
 
 - Everything runs locally. The only network calls are to TMDB (movie and TV
-  lookups: a title and year, or a TMDB id, and posters) and, only if you turn
-  them on, OpenStreetMap map tiles (a request names only a map square, like
+  lookups: a title and year, or a TMDB id, and posters), to OpenSubtitles.com
+  when you use **Add subtitles…** (the languages, a title and year or TMDB id,
+  season/episode, and the file's OpenSubtitles fingerprint: its size and a sum
+  of its first and last 64 KB; never paths or folder names), and, only if you
+  turn them on, OpenStreetMap map tiles (a request names only a map square, like
   `14/15086/10241.png`; tiles are cached in `~/.cache/mediasweep/tiles`).
+- Your OpenSubtitles login is kept in `~/.config/mediasweep/config.toml`
+  (readable only by you); the 24-hour login token in `~/.cache/mediasweep/`.
 - Photo GPS coordinates are never sent anywhere. Place names are worked out
   offline.
 
@@ -248,4 +274,5 @@ Place names: Suburbs and Localities 2021 © Australian Bureau of Statistics,
 and [GeoNames](https://www.geonames.org/), both CC BY 4.0. Online map tiles ©
 [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
 Movie and TV information and posters come from
-[The Movie Database (TMDB)](https://www.themoviedb.org/).
+[The Movie Database (TMDB)](https://www.themoviedb.org/). Downloaded subtitles
+come from [OpenSubtitles.com](https://www.opensubtitles.com/).

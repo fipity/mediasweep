@@ -35,7 +35,9 @@ class FileMove:
     info: dict = field(default_factory=dict)  # tool-specific details shown in the preview
     blockers: list[str] = field(default_factory=list)  # tool-level reasons this row can't be applied
     group: str = ""                           # e.g. an event folder, for group-level ticking
-    action: str = "move"                      # "move", or "trash" (dst == src; goes to its drive's Trash)
+    action: str = "move"                      # "move", "trash" (dst == src; goes to its drive's Trash), or
+                                              # "remux" (info["embed"] subtitles written into a new copy at dst,
+                                              # same folder; the original goes to the Trash)
 
     @property
     def cross_drive(self) -> bool:
@@ -144,6 +146,14 @@ def validate(plan: Plan, free_space: Callable[[Drive], int | None] = lambda d: d
         m.size, m.mtime_ns = st.st_size, st.st_mtime_ns
         if m.action == "trash":
             continue
+        if m.action == "remux":
+            if fam == "vfat" and m.size > FAT32_MAX_FILE - 64 * 1024 * 1024:
+                m.problems.append("Too big for a FAT32 drive (4 GB limit)")
+            if m.dst != m.src:
+                m.problems += name_problems(m.dst_rel, fam)
+                if listing.exists(m.dst, fam):
+                    m.problems.append("A file with this name already exists there")
+            continue
         if m.src == m.dst:
             m.problems.append("Already in place")
             continue
@@ -176,14 +186,15 @@ def validate(plan: Plan, free_space: Callable[[Drive], int | None] = lambda d: d
         if (m.dst_drive.uuid, m.dst) in sources and m.dst != m.src:
             m.problems.append("The new name belongs to another file in this batch; do it in two steps")
 
-    # Free space for copies to other drives.
+    # Free space for copies to other drives, and for re-written videos (their originals stay in the Trash).
     need: dict[str, int] = defaultdict(int)
     for m in plan.moves:
-        if not (m.checked and m.ok and m.cross_drive):
+        if not (m.checked and m.ok and (m.cross_drive or m.action == "remux")):
             continue
         free = free_space(m.dst_drive)
         need[m.dst_drive.uuid] += m.size
         if free is not None and need[m.dst_drive.uuid] > free - _margin(m.dst_drive):
-            m.problems.append(f"Not enough free space on {m.dst_drive.display_name}")
+            m.problems.append(f"Not enough free space on {m.dst_drive.display_name}"
+                              + (" (originals stay in its Trash until you empty it)" if m.action == "remux" else ""))
             need[m.dst_drive.uuid] -= m.size
     return plan

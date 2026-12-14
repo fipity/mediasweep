@@ -79,6 +79,7 @@ class SettingsDialog(QDialog):
         tabs.addTab(tmdb, "Movies && TV (TMDB)")
         tabs.addTab(libs, "Library folders")
         tabs.addTab(self._photos_tab(), "Photos (home area)")
+        tabs.addTab(self._subs_tab(), "Subtitles")
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self._save)
         buttons.rejected.connect(self.reject)
@@ -214,6 +215,85 @@ class SettingsDialog(QDialog):
         self.roots[d.uuid] = "" if rel == "." else rel
         self._fill_table()
 
+    def _subs_tab(self) -> QWidget:
+        c = self.config
+        self.os_key = QLineEdit(c.opensubtitles_api_key)
+        self.os_key.setEchoMode(QLineEdit.Password)
+        self.os_key.setPlaceholderText("API key from opensubtitles.com/consumers")
+        self.os_user = QLineEdit(c.opensubtitles_username)
+        self.os_pass = QLineEdit(c.opensubtitles_password)
+        self.os_pass.setEchoMode(QLineEdit.Password)
+        self.os_pass.setPlaceholderText("stored in config.toml (readable only by you)")
+        show = QCheckBox("Show")
+        show.toggled.connect(lambda on: [w.setEchoMode(QLineEdit.Normal if on else QLineEdit.Password)
+                                         for w in (self.os_key, self.os_pass)])
+        test = QPushButton("Test login")
+        test.clicked.connect(self._test_opensubs)
+        key_row = QHBoxLayout()
+        key_row.addWidget(self.os_key, 1)
+        key_row.addWidget(show)
+        pass_row = QHBoxLayout()
+        pass_row.addWidget(self.os_pass, 1)
+        pass_row.addWidget(test)
+        self.sub_langs = QLineEdit(", ".join(c.subtitle_languages))
+        self.sub_langs.setToolTip("Two-letter codes, most wanted first, e.g. en, fr, pt-BR")
+        self.sub_hi = QCheckBox("Prefer subtitles for the deaf and hard of hearing (SDH: [door slams])")
+        self.sub_hi.setChecked(c.subtitle_hearing_impaired)
+        how = QLabel("Add subtitles… (Movies & TV tab or Tools menu) downloads subtitles from OpenSubtitles.com "
+                     "and embeds them into your videos. Create a free account at opensubtitles.com, then "
+                     "add an API consumer at opensubtitles.com/consumers to get a key. Free accounts can "
+                     "download about 20 subtitles a day. Subtitle files you already have are used without "
+                     "downloading.")
+        how.setWordWrap(True)
+        how.setStyleSheet("color: #555")
+        w = QWidget()
+        f = QFormLayout(w)
+        f.addRow("OpenSubtitles API key:", key_row)
+        f.addRow("Username:", self.os_user)
+        f.addRow("Password:", pass_row)
+        f.addRow("", how)
+        if not c.opensubtitles_api_key and c.opensubs_key():
+            f.addRow("", QLabel("A key from OPENSUBTITLES_API_KEY / .env is being used for now."))
+        f.addRow("Languages:", self.sub_langs)
+        f.addRow("", self.sub_hi)
+        return w
+
+    def _sub_lang_list(self) -> list[str]:
+        out = []
+        for part in self.sub_langs.text().replace(";", ",").split(","):
+            code = part.strip()
+            if not code:
+                continue
+            code = code[:2].lower() + (("-" + code[3:].upper()) if len(code) > 3 and code[2] in "-_" else "")
+            if code not in out:
+                out.append(code)
+        return out or ["en"]
+
+    def _test_opensubs(self) -> None:
+        from dataclasses import replace
+
+        from ..core.media import opensubs
+
+        trial = replace(self.config, opensubtitles_api_key=self.os_key.text().strip() or self.config.opensubs_key(),
+                        opensubtitles_username=self.os_user.text().strip() or self.config.opensubs_user(),
+                        opensubtitles_password=self.os_pass.text() or self.config.opensubs_password())
+        QGuiApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            client = opensubs.client_for(trial)
+            try:
+                client._drop_token()
+                client.login()
+                info = client.user_info()
+            finally:
+                client.close()
+        except opensubs.OpenSubsError as exc:
+            QGuiApplication.restoreOverrideCursor()
+            QMessageBox.warning(self, "OpenSubtitles", str(exc))
+            return
+        QGuiApplication.restoreOverrideCursor()
+        QMessageBox.information(self, "OpenSubtitles", "Logged in. Downloads left today: "
+                                f"{info.get('remaining_downloads', '?')} of {info.get('allowed_downloads', '?')}.")
+
     def _clear(self, d: Drive) -> None:
         self.roots.pop(d.uuid, None)
         self._fill_table()
@@ -249,5 +329,10 @@ class SettingsDialog(QDialog):
         if self.home.get("lat") is not None:
             self.home["radius_km"] = self.home_radius.value()
         self.config.home_area = self.home
+        self.config.opensubtitles_api_key = self.os_key.text().strip()
+        self.config.opensubtitles_username = self.os_user.text().strip()
+        self.config.opensubtitles_password = self.os_pass.text()
+        self.config.subtitle_languages = self._sub_lang_list()
+        self.config.subtitle_hearing_impaired = self.sub_hi.isChecked()
         self.config.save()
         self.accept()

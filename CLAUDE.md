@@ -18,6 +18,8 @@ source of truth; this file summarises them.
   validate_selection`), not just the UI. A kept copy must be on a connected drive.
 - Symlinks are never followed; hard links are never duplicates.
 - GPS coordinates never leave the machine. Map tiles are opt-in and off by default.
+- Network: TMDB, OpenSubtitles.com (only from Add subtitles…; owner approved 2026-12-14) and opt-in map
+  tiles. Nothing else. OpenSubtitles gets languages, title/year or TMDB id, S/E and the moviehash only.
 - No secrets or personal paths in the repo. TMDB key → `~/.config/mediasweep/config.toml`
   or `.env` (gitignored). Test fixtures use made-up UUIDs and made-up GPS.
 
@@ -56,8 +58,10 @@ src/mediasweep/
                          validate(): missing/symlink/changed, name rules, CI clashes vs disk AND within batch,
                          chains/swaps refused, FAT32 size, free space (margin min(64 MiB, 2% of drive))
     executor.py          apply_plan (precheck, mkdir ops, move = rename_noreplace, copy_move = partial copy
-                         -> verify -> rename into place -> trash original), undo_batch (reverse order, all op
-                         kinds incl. trash), recover_interrupted (all op kinds), find_in_trash
+                         -> verify -> rename into place -> trash original; remux = ffmpeg into partial -> fsync ->
+                         embed.verify -> trash original -> rename partial into place, keeps mtime/mode),
+                         undo_batch (reverse order, all op kinds incl. trash and remux), recover_interrupted
+                         (all op kinds), find_in_trash
     movetool.py          build_move_plan for Tools > Move files to a folder
     media/parse.py       guessit -> MediaGuess(kind movie/episode/personal, title, year, season, episodes,
                          part, country, is_sample); is_personal_video (VID_/PXL_/GOPR/dates -> photo sorter)
@@ -72,6 +76,16 @@ src/mediasweep/
     media/thumbs.py      thumbnails Qt can't make: video frame (ffmpeg), RAW embedded preview (exiftool),
                          HEIC (pillow-heif if installed); cache/thumbs keyed by path+size+mtime (empty file =
                          failed); probe() = ffprobe width/height/duration (versions.probe prefers it)
+    media/opensubs.py    OpenSubtitles.com REST v1 client (Api-Key + "mediasweep vX" UA; login -> 24 h token cached
+                         0600 in cache, password never written by it; sorted lower-case params; 429 retry, 401
+                         re-login, 406/407 -> QuotaReached); movie_hash; client_for(config) (conftest -> fake_opensubs)
+    media/embed.py       ffmpeg stream-copy remux adding subtitle tracks (mkv keeps mkv, mp4/m4v/mov -> mov_text,
+                         others -> .mkv); streams()/subtitle_langs() via ffprobe; verify() (same v/a tracks, +N subs,
+                         length within max(2 s, 1%), size >= 95%); lang3/lang2 via babelfish
+    media/subfetch.py    build_plan: per video, langs not already inside -> own sidecar first, else OpenSubtitles
+                         (moviehash + TMDB id or title/year; pick: hash match, HI pref, trusted, release words,
+                         downloads; machine/AI translations and forced-only skipped). Ticked unless title-only.
+                         download_for_apply (ticked rows only; quota -> untick) fills info["embed"]
     media/renamer.py     find_videos, lookup (one search per show), build_plan (into the file's own drive's
                          library root; FileMove.blockers for tool-level problems; subtitle rows info.subtitle_of;
                          junk rows action="trash" info.release_dir; plan.cleanup_dirs), prepare_apply (drop
@@ -101,6 +115,8 @@ src/mediasweep/
     preview_table.py     PreviewTable (shared by every tool): model over Plan, tick/untick, filter, problems,
                          debounced re-validate on tick changes, apply_requested(plan); optional thumbnail hook
     move_tool.py         MoveFilesDialog (Tools menu)
+    subtitles_dialog.py  SubtitlesDialog (Movies & TV "Add subtitles…" / Tools): FindJob -> PreviewTable -> EmbedJob
+                         (download_for_apply then apply_plan)
     renamer_view.py      Movies & TV tab (RenamerJob -> PreviewTable with poster thumbnails), MatchDialog
     settings_dialog.py   File > Settings: TMDB key (+Test), language, library folder per drive, folder names,
                          Photos tab: home area (offline place search or lat,lon) + radius
@@ -141,7 +157,8 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
   root (`scanner.excludes_for_root`), so an explicitly chosen folder is always scanned.
 - Tests never touch the real Trash: conftest points XDG_DATA_HOME at a temp dir.
   `fake_topdirs(*roots)` makes temp folders behave as separate filesystems for Trasher.
-- Op kinds in history: trash, move (same drive), copy_move (other drive), mkdir, rmdir (a folder the batch
+- Op kinds in history: trash, move (same drive), copy_move (other drive), remux (subtitles embedded; dst_size =
+  new file's size, trash_rel = original), mkdir, rmdir (a folder the batch
   left empty; undo recreates it). A FileMove with action="trash" goes to its drive's Trash inside any Plan. Paths are stored
   relative to their drive; copy_move also stores dst_drive_uuid and trash_rel (original's Trash spot).
 - New tools should: build a Plan with make_move -> validate -> show PreviewTable -> ApplyJob ->
@@ -206,3 +223,5 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
   nothing found). Keep it that way: no secrets, personal paths or real GPS in commits. Later list: "prefer island/park names", bundle pillow-heif for HEIC.
 - **After v1**: video/RAW thumbnails (ffmpeg, exiftool preview) in the Photos list and Duplicates pane, ffprobe
   for version quality, subtitles trashed/restored with a lower-quality movie. 196 tests + 6 fs.
+- **Add subtitles (0.2.0)**: OpenSubtitles.com + own sidecars embedded into the video (remux op, undoable),
+  Settings > Subtitles (key, login, languages, SDH). 209 tests + 6 fs.

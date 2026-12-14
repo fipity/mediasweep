@@ -19,6 +19,8 @@ def isolated_dirs(tmp_path, monkeypatch):
     # The real home Trash must never be touched: point XDG_DATA_HOME at a temp dir.
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "_xdg_data"))
     monkeypatch.delenv("TMDB_API_KEY", raising=False)
+    for k in ("OPENSUBTITLES_API_KEY", "OPENSUBTITLES_USERNAME", "OPENSUBTITLES_PASSWORD"):
+        monkeypatch.delenv(k, raising=False)
     # Never talk to the real TMDB: every client the app makes uses the fake server.
     from fake_tmdb import FakeTMDB
 
@@ -27,6 +29,16 @@ def isolated_dirs(tmp_path, monkeypatch):
     fake = FakeTMDB()
     monkeypatch.setattr(tmdb_mod, "client_for", lambda cfg: tmdb_mod.TMDB(
         cfg.tmdb_key(), cfg.metadata_language, transport=fake.transport(), min_interval=0))
+    # ... and never to the real OpenSubtitles either.
+    from fake_opensubs import FakeOpenSubs
+
+    from mediasweep.core.media import opensubs as os_mod
+
+    fake_os = FakeOpenSubs()
+    monkeypatch.setattr(os_mod, "client_for", lambda cfg: os_mod.OpenSubtitles(
+        cfg.opensubs_key(), cfg.opensubs_user(), cfg.opensubs_password(), transport=fake_os.transport(),
+        min_interval=0))
+    return fake_os
 
 
 def make_drive(root: Path, uuid: str, label: str = "", fstype: str = "ext4", removable: bool = False) -> Drive:

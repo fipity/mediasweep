@@ -20,8 +20,10 @@ from .fmt import human_size
 ROLE_ID = Qt.UserRole + 1
 STATUS_TEXT = {"failed": "Failed", "skipped": "Left alone", "pending": "Interrupted"}
 DONE_TEXT = {"trash": "In Trash", "move": "Moved", "copy_move": "Copied, original in Trash", "mkdir": "Folder created",
+             "remux": "Subtitles added, original in Trash",
              "rmdir": "Empty folder removed"}
-UNDONE_TEXT = {"trash": "Restored", "mkdir": "Folder removed", "rmdir": "Folder put back"}
+UNDONE_TEXT = {"trash": "Restored", "mkdir": "Folder removed", "rmdir": "Folder put back",
+               "remux": "Original back"}
 
 
 def status_text(op: Op) -> str:

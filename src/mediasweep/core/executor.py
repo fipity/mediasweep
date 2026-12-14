@@ -12,6 +12,9 @@ marked done/failed. Guarantees:
   with os.rmdir (which refuses non-empty folders): ones mediasweep created, and
   ones a batch left empty (plan.cleanup_dirs, logged as "rmdir", undo recreates).
 - Files a plan marks action="trash" go to their own drive's Trash (undoable).
+- action="remux" (subtitles embedded): ffmpeg writes a new file under a temporary name in the
+  same folder -> fsync -> verified with ffprobe -> the ORIGINAL goes to its drive's Trash -> the
+  new file takes its name. Undo puts the new file in the Trash and restores the original.
 - Undo runs in reverse order and refuses to touch anything changed since.
 """
 
@@ -101,6 +104,11 @@ def apply_plan(plan: Plan, history: History, trasher: Trasher | None = None,
                     _trash(m, history, batch, next_seq(), trasher)
                     report.done += 1
                     report.trashed.append(m.src)
+                    continue
+                if m.action == "remux":
+                    _remux(m, history, batch, next_seq(), trasher, control)
+                    report.done += 1
+                    report.moved[m.src] = m.dst
                     continue
                 _make_parents(m, history, batch, next_seq)
                 if m.cross_drive:
@@ -254,6 +262,63 @@ def _copy_move(m: FileMove, history: History, batch: int, seq: int, trasher: Tra
     return None
 
 
+def _remux(m: FileMove, history: History, batch: int, seq: int, trasher: Trasher, control: ScanControl) -> None:
+    from .media import embed
+
+    op = history.add_op(batch, seq, "remux", m.src_drive.uuid, m.src_drive.display_name, m.src_rel, m.size,
+                        dst_rel=m.dst_rel, dst_drive_uuid=m.dst_drive.uuid, dst_drive_label=m.dst_drive.display_name)
+    tmp = os.path.join(os.path.dirname(m.dst), f"{PARTIAL_PREFIX}{op}")
+    subs = m.info.get("embed") or []
+
+    def fail(why: str, exc_type=OSError):
+        if os.path.lexists(tmp):
+            os.unlink(tmp)  # our own unfinished/unverified file
+        history.finish_op(op, FAILED, error=why + "; original untouched")
+        return exc_type(5, why)
+
+    try:
+        before = embed.streams(m.src)
+        embed.remux(m.src, subs, tmp, checkpoint=control.checkpoint, before=before, final=m.dst)
+        embed.sync_wait(tmp)
+        problem = embed.verify(before, m.size, tmp, subs)
+    except Cancelled:
+        fail("Cancelled before the new file was finished")
+        raise
+    except OSError as exc:
+        raise fail(exc.strerror or str(exc))
+    if problem:
+        raise fail(problem)
+    st = os.lstat(m.src)
+    if st.st_size != m.size or st.st_mtime_ns != m.mtime_ns:
+        raise fail("The original changed meanwhile")
+    try:  # keep the original's date and permissions
+        os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
+        os.chmod(tmp, stat.S_IMODE(st.st_mode))
+    except OSError:
+        pass
+    # The new file is verified. Now: original -> Trash, new file -> its name.
+    try:
+        t = trasher.trash(m.src)
+    except OSError as exc:
+        raise fail(f"The original couldn't go to the Trash ({exc.strerror or exc})")
+    try:
+        rename_noreplace(tmp, m.dst)
+        fsync_dir(os.path.dirname(m.dst))
+    except OSError as exc:
+        try:
+            trasher.restore(t.trashed_path, t.info_path, m.src)
+        except OSError:
+            history.finish_op(op, FAILED, error=f"The new file couldn't take its name ({exc.strerror or exc}); "
+                              f"the original is in the Trash and the new file is at {tmp}",
+                              trash_rel=_rel(t.trashed_path, m.src_drive),
+                              trash_info_rel=_rel(t.info_path, m.src_drive))
+            raise
+        raise fail(f"The new file couldn't take its name ({exc.strerror or exc})")
+    new = os.lstat(m.dst)
+    history.finish_op(op, DONE, mtime_ns=new.st_mtime_ns, dst_size=new.st_size,
+                      trash_rel=_rel(t.trashed_path, m.src_drive), trash_info_rel=_rel(t.info_path, m.src_drive))
+
+
 # ---------------------------------------------------------------------------
 # Undo
 # ---------------------------------------------------------------------------
@@ -304,6 +369,8 @@ def undo_batch(history: History, batch_id: int, drives: list[Drive], trasher: Tr
                         trasher.trash(copy)  # the copy goes to its drive's Trash, not deleted
                     except OSError as exc:
                         report.problems.append((copy, f"Original is back; the copy was left: {exc.strerror or exc}"))
+            elif op.op == "remux":
+                _undo_remux(op, src_drive, original, trasher)
             else:
                 continue
         except OSError as exc:
@@ -313,6 +380,28 @@ def undo_batch(history: History, batch_id: int, drives: list[Drive], trasher: Tr
         report.undone += 1
     history.finish_batch(batch_id)
     return report
+
+
+def _undo_remux(op: Op, drive: Drive, original: str, trasher: Trasher) -> None:
+    new = os.path.join(drive.mountpoint, op.dst_rel or "")
+    if not op.trash_rel:
+        raise OSError(2, "mediasweep doesn't know where the original went", original)
+    trashed = os.path.join(drive.mountpoint, op.trash_rel)
+    if not os.path.lexists(trashed):
+        raise FileNotFoundError(2, "The original is no longer in the Trash", original)
+    st = os.lstat(new) if os.path.lexists(new) else None
+    if st is not None:
+        if st.st_size != (op.dst_size or st.st_size) or (op.mtime_ns and st.st_mtime_ns != op.mtime_ns):
+            raise OSError(1, "The file with subtitles has changed since, so it was left alone", new)
+    if new != original:
+        _check_free(original, drive)
+    moved = trasher.trash(new) if st is not None else None  # the subtitled copy goes to the Trash too
+    try:
+        trasher.restore(trashed, os.path.join(drive.mountpoint, op.trash_info_rel or ""), original)
+    except OSError:
+        if moved:
+            trasher.restore(moved.trashed_path, moved.info_path, new)
+        raise
 
 
 def _check_unchanged(path: str, op: Op) -> None:
@@ -394,6 +483,28 @@ def recover_interrupted(history: History, drives: list[Drive], trasher: Trasher 
                                   error="Recovered after an interruption")
             else:
                 history.finish_op(op.id, FAILED, error="Interrupted before it happened; file untouched")
+        elif op.op == "remux":
+            partial = os.path.join(os.path.dirname(target), f"{PARTIAL_PREFIX}{op.id}") if target else None
+            found = find_in_trash(original, trasher)
+            if found and target and partial and os.path.lexists(partial) and not os.path.lexists(target):
+                # Verified (the original is only trashed after verifying): finish the swap.
+                rename_noreplace(partial, target)
+                st = os.lstat(target)
+                history.finish_op(op.id, DONE, mtime_ns=st.st_mtime_ns, dst_size=st.st_size,
+                                  trash_rel=_rel(found[0], src_drive), trash_info_rel=_rel(found[1], src_drive),
+                                  error="Recovered after an interruption")
+            elif found and target and os.path.lexists(target) and not (partial and os.path.lexists(partial)):
+                st = os.lstat(target)
+                history.finish_op(op.id, DONE, mtime_ns=st.st_mtime_ns, dst_size=st.st_size,
+                                  trash_rel=_rel(found[0], src_drive), trash_info_rel=_rel(found[1], src_drive),
+                                  error="Recovered after an interruption")
+            elif os.path.lexists(original) and not found:
+                if partial and os.path.lexists(partial):
+                    os.unlink(partial)  # our own unfinished file
+                history.finish_op(op.id, FAILED, error="Interrupted before it happened; original untouched")
+            else:
+                history.finish_op(op.id, FAILED, error="Interrupted; check the original in the Trash"
+                                  + (f" and the new file at {partial}" if partial and os.path.lexists(partial) else ""))
         elif op.op == "copy_move":
             partial = os.path.join(os.path.dirname(target), f"{PARTIAL_PREFIX}{op.id}") if target else None
             if partial and os.path.lexists(partial):
