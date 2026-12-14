@@ -96,8 +96,9 @@ src/mediasweep/
                          choose_date (EXIF > video UTC->local > filename > mtime; last two "guessed")
     photos/events.py     pair_files (RAW+JPEG, sidecars incl. X.CR2.xmp, Live Photo .mov / ContentIdentifier),
                          make_item, split_events (gap OR distance from running centre; drop_jumps; home joining
-                         <= 36 h when both away and same place), km(); EventEdits (names/breaks/joins keyed by
-                         item path, so renames/merges/splits survive slider changes)
+                         <= 36 h when both away and same place), km(); event_name (most photos' place, or
+                         "A & B" in visiting order when B has >= SECOND_MIN 2 and SECOND_SHARE 20 %);
+                         EventEdits (names/breaks/joins keyed by item path, so renames/merges/splits survive sliders)
     photos/places.py     offline geocoder: places.db (ABS SAL polygons in R-tree + GeoNames cities500 grid);
                          import_abs_sal (pyshp), import_geonames, name_for, search; download() plain GET
     photos/sorter.py     find_media (skips hidden/snap/code projects/library; videos only if camera-like),
@@ -246,3 +247,5 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - **0.3.3**: Settings examples are neutral (the demo's Lisbon), not the owner's area.
 - **Free space after trashing (0.3.4)**: confirm shows free now → once emptied; a summary after each trash
   (per drive: moved, Trash holds, free once emptied, Open Trash). The app never empties the Trash. 231 tests + 6 fs.
+- **Two-place event names (0.3.5)**: names come from the photos' own places, not the centre; "A & B" when a
+  second place has a fair share. 236 tests + 6 fs.

@@ -205,7 +205,10 @@ All screenshots use the made-up demo folder (see *Try it with demo files*).
 - **Pairs stay together**: RAW+JPEG, `.xmp`/`.aae` sidecars, Live Photos.
 - **Place names are offline**: a one-time download of ABS suburbs (Australia)
   and GeoNames towns (elsewhere). Your photos' locations never leave the
-  computer.
+  computer. An event is named after the place where most of its photos were
+  taken; when a second place has a fair share too (at least 2 photos and a
+  fifth of them), both are used in the order you visited them, e.g.
+  `2025-04-12 Sintra & Cascais`.
 - **Fix the grouping by hand**: rename an event (double-click it), select two
   or more events and **Merge**, or pick a photo and **Split here**. Your edits
   stick when you move the sliders.
@@ -235,8 +238,8 @@ be put back from History.
 ## Install (Ubuntu .deb)
 
 ```bash
-packaging/build-deb.sh            # makes dist/mediasweep_0.3.4_amd64.deb (needs internet for PyPI)
-sudo apt install ./dist/mediasweep_0.3.4_amd64.deb
+packaging/build-deb.sh            # makes dist/mediasweep_0.3.5_amd64.deb (needs internet for PyPI)
+sudo apt install ./dist/mediasweep_0.3.5_amd64.deb
 ```
 
 The package installs to `/opt/mediasweep` with its own Python environment

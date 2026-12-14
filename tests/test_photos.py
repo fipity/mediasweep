@@ -296,3 +296,51 @@ def test_real_exiftool_reads_date_and_gps(tmp_path):
     m = reader.read(entries)[str(p)]
     reader.close()
     assert m.taken == "2024-01-05T10:11:12" and abs(m.lat - TRIP[0]) < 1e-6 and abs(m.lon - TRIP[1]) < 1e-6
+
+
+def _towns(la, lo):
+    """Made-up towns: west of 151.51 is Fakeham, east Testville, far south Mockford."""
+    if la < -41.5:
+        return "Mockford"
+    return "Fakeham" if lo < 151.51 else "Testville"
+
+
+def test_event_named_after_two_places_in_visiting_order():
+    day = [_item(f"2024-01-05T{h:02d}:00:00", TRIP_B, name=f"b{h}") for h in (9, 10)]       # Testville first
+    day += [_item(f"2024-01-05T{h:02d}:00:00", TRIP, name=f"a{h}") for h in (11, 12, 13)]  # then Fakeham
+    (e,) = split_events(day, gap_hours=6, distance_km=5, place_of=_towns)
+    assert e.place == "Testville & Fakeham" and e.folder == "2024-01-05 Testville & Fakeham"
+
+
+def test_one_stray_photo_or_small_share_keeps_one_name():
+    stray = [_item(f"2024-01-05T{h:02d}:00:00", TRIP, name=f"a{h}") for h in range(9, 15)]
+    stray.append(_item("2024-01-05T15:00:00", TRIP_B, name="b"))                     # 1 photo: not enough
+    assert split_events(stray, 6, 5, place_of=_towns)[0].place == "Fakeham"
+    small = [_item(f"2024-01-05T{h:02d}:00:00", TRIP, name=f"a{h}") for h in range(9, 21)]
+    small += [_item(f"2024-01-05T21:{m:02d}:00", TRIP_B, name=f"b{m}") for m in (0, 30)]  # 2 of 14: under 20 %
+    assert split_events(small, 6, 5, place_of=_towns)[0].place == "Fakeham"
+
+
+def test_name_follows_the_photos_not_the_centre():
+    # most photos in Testville, a few further west: the centre can land in Fakeham, the name must not
+    items = [_item(f"2024-01-05T{h:02d}:00:00", (-41.0, 151.515), name=f"t{h}") for h in range(9, 15)]
+    items += [_item("2024-01-05T15:00:00", (-41.0, 151.40), name="w")]
+    (e,) = split_events(items, 6, 12, place_of=_towns)
+    assert len(e.items) == 7 and _towns(e.lat, e.lon) == "Fakeham"   # the centre is pulled into Fakeham
+    assert e.place == "Testville"
+
+
+def test_three_places_name_the_two_biggest_and_rename_still_wins():
+    items = [_item(f"2024-01-05T0{h}:00:00", TRIP, name=f"a{h}") for h in (1, 2)]
+    items += [_item(f"2024-01-05T0{h}:00:00", (-41.6, 151.5), name=f"m{h}") for h in (3, 4, 5)]
+    items += [_item(f"2024-01-05T0{h}:00:00", TRIP_B, name=f"b{h}") for h in (6, 7, 8, 9)]
+    edits = EventEdits()
+    (e,) = split_events(items, 6, 500, place_of=_towns, edits=edits)
+    assert e.place == "Mockford & Testville"
+    edits.rename(e, "Road trip")
+    assert split_events(items, 6, 500, place_of=_towns, edits=edits)[0].place == "Road trip"
+
+
+def test_no_located_photo_falls_back_to_nothing():
+    items = [_item("2024-01-05T09:00:00"), _item("2024-01-05T10:00:00")]
+    assert split_events(items, 6, 5, place_of=_towns)[0].place == ""

@@ -7,6 +7,10 @@ their event and borrow its place.
 
 Home area: away from home, consecutive events at the same place are joined across
 overnight gaps (up to 36 h). At home every day stays separate. No home set -> no joining.
+
+Names come from where the photos were taken (not the event's centre, which can fall
+between two towns): the place with the most photos, or "A & B" (in the order they were
+visited) when a second place has at least SECOND_SHARE of them and SECOND_MIN photos.
 """
 
 from __future__ import annotations
@@ -265,14 +269,34 @@ def split_events(items: list[Item], gap_hours: float, distance_km: float, home: 
     if home is not None:
         events = _join_trips(events, home, distance_km, place_of, edits)
     for e in events:
-        if place_of and e.lat is not None:
-            e.place = place_of(e.lat, e.lon) or ""
+        e.place = event_name(e, place_of) if place_of else ""
         e.renamed = False
         for it in e.items:  # a name the user gave wins (even after merging)
             if it.path in edits.names:
                 e.place, e.renamed = edits.names[it.path], True
                 break
     return events
+
+
+SECOND_SHARE = 0.2   # a second place needs this share of the event's located photos...
+SECOND_MIN = 2       # ...and at least this many
+
+
+def event_name(e: Event, place_of) -> str:
+    """The place, or two places joined with "&" in the order they were first visited."""
+    counts: dict[str, list[int]] = {}   # name -> [photos, first position]
+    for n, it in enumerate(e.items):
+        if it.gps_ok:
+            name = place_of(it.lat, it.lon)
+            if name:
+                counts.setdefault(name, [0, n])[0] += 1
+    if not counts:
+        return (place_of(e.lat, e.lon) or "") if e.lat is not None else ""
+    ranked = sorted(counts.items(), key=lambda kv: (-kv[1][0], kv[1][1]))
+    total = sum(c for c, _ in counts.values())
+    if len(ranked) > 1 and ranked[1][1][0] >= max(SECOND_MIN, SECOND_SHARE * total):
+        return " & ".join(name for name, _ in sorted(ranked[:2], key=lambda kv: kv[1][1]))
+    return ranked[0][0]
 
 
 def _join_trips(events: list[Event], home: Home, distance_km: float, place_of, edits: EventEdits) -> list[Event]:
