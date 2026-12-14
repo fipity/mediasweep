@@ -162,8 +162,7 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
   libimage-exiftool-perl; ffmpeg recommended.
 - Phase 6 is split into 6a (dates, pairing, events, places, sliders) and 6b
   (map, edit/merge/split, dup-scan-first).
-- Repo: private `fipity/mediasweep`. Never make it public without asking; before
-  that, scan history for secrets/personal data (see owner's spec).
+- Repo: `fipity/mediasweep`, public since 2026-12-14 (owner approved after a history scan).
 
 ## Status
 
@@ -196,5 +195,5 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
   187 tests + 6 fs.
 - **Phase 8 done**: .deb (103 MB, offline venv on install, checked with --check), icon + desktop entry, demo
   folder builder, screenshots from it. 189 tests + 6 fs. v1 complete.
-- **Next**: owner decides whether to make the repo public, after the secret/personal-data scan of files and
-  history. Later list: video thumbnails (ffmpeg), "prefer island/park names", HEIC via pillow-heif.
+- **Public since 2026-12-14** (owner approved after the secret/personal-data scan of files and full history:
+  nothing found). Keep it that way: no secrets, personal paths or real GPS in commits. Later list: video thumbnails (ffmpeg), "prefer island/park names", HEIC via pillow-heif.
