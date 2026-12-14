@@ -92,7 +92,7 @@ def test_find_similar_groups_and_cache(photos, tmp_path):
 def test_plain_cards_with_text_are_not_similar(tmp_path):
     """Flat colour cards with a line of text look alike to a shape-only hash: colour must match too."""
     d = make_drive(tmp_path / "disk", "DISK-1")
-    for i, (colour, text) in enumerate([("#4682b4", "Home: park"), ("#ff8c00", "Cowes: arrived"),
+    for i, (colour, text) in enumerate([("#4682b4", "Home: park"), ("#ff8c00", "Beach: arrived"),
                                         ("#9932cc", "City day"), ("#ba55d3", "City day")]):
         im = Image.new("RGB", (640, 480), colour)
         ImageDraw.Draw(im).text((40, 160), text, fill="white", font_size=110)

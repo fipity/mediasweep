@@ -190,7 +190,7 @@ All screenshots use the made-up demo folder (see *Try it with demo files*).
   from the ticked drives and folders. Movie/TV files, code projects, app data
   and your photo library itself are left alone.
 - Files are sorted into **Sort into…** as
-  `2024/2024-01-05 Cowes/2024-01-05_10-11-12.jpg`. Photos taken in the same
+  `2024/2024-01-05 Lisbon/2024-01-05_10-11-12.jpg`. Photos taken in the same
   second get `_01`, `_02`.
 - **Dates**: the camera's date (EXIF), then a video's creation date (UTC
   converted to local time), then a date in the file name, then the file's
@@ -226,8 +226,8 @@ All screenshots use the made-up demo folder (see *Try it with demo files*).
 ## Install (Ubuntu .deb)
 
 ```bash
-packaging/build-deb.sh            # makes dist/mediasweep_0.3.2_amd64.deb (needs internet for PyPI)
-sudo apt install ./dist/mediasweep_0.3.2_amd64.deb
+packaging/build-deb.sh            # makes dist/mediasweep_0.3.3_amd64.deb (needs internet for PyPI)
+sudo apt install ./dist/mediasweep_0.3.3_amd64.deb
 ```
 
 The package installs to `/opt/mediasweep` with its own Python environment

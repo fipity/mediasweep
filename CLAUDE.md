@@ -192,7 +192,7 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - Multi-day events: a **"home area" setting**. Away from home, consecutive events at
   the same place join across overnight gaps (≤ 36 h); at home each day stays separate.
   Without a home area set, no joining.
-- Place names are suburb/town level (e.g. "Cowes", not "Phillip Island"); user
+- Place names are suburb/town level (e.g. "Sintra", not the park around it); user
   can rename in the preview. "Prefer island/park names" is on the Later list.
 - Packaging: .deb installing to /opt/mediasweep with its own venv, depends on
   libimage-exiftool-perl; ffmpeg recommended.
@@ -241,3 +241,4 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - **Time left (0.3.1)**: every progress display shows an estimate and finish time. 222 tests + 6 fs.
 - **Map (0.3.2)**: nearby events merge into one dot until zoomed in, labels never overlap, smooth zoom.
   229 tests + 6 fs.
+- **0.3.3**: Settings examples are neutral (the demo's Lisbon), not the owner's area.
