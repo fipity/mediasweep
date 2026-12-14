@@ -151,6 +151,10 @@ packaging/               build-deb.sh [--check]: wheels for app + deps -> /opt/m
                          debian/{control.in,postinst,prerm,postrm,copyright}. Build on the target Ubuntu (same Python)
 demo/                    make_demo.py (made-up demo folder: Lisbon/Sintra/Porto photos, dups, similar, movie names);
                          screenshots.py (offscreen, temp HOME, fake drive + fake TMDB -> docs/screenshots/*.png)
+.github/workflows/       tests.yml (every push/PR: Python 3.12 + 3.14 on ubuntu-24.04, pyflakes, pytest; also
+                         workflow_call), release.yml (tag vX.Y.Z = __version__ -> tests -> build-deb --check in
+                         ubuntu:26.04 container -> GitHub Release with .deb + SHA256SUMS, notes from
+                         packaging/release-notes.md). .deb Depends pins python3 to the build's minor version
 tests/                   pytest; conftest isolates XDG dirs, provides make_drive/present/write
 ```
 
@@ -185,6 +189,8 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - Ubuntu 26.04 mounts removable media under /run/media/<user>/ (not /media/<user>/);
   nothing should assume either, always use lsblk mount points.
 - Commit after each phase with tests passing; update this file's Status section.
+- Releasing: bump the version (pyproject, __init__, README, docs/SETUP.md), commit, push, then
+  `git tag vX.Y.Z && git push origin vX.Y.Z` (only when the owner asks for a release).
 
 ## Agreed decisions (from the plan review, 2026-12-14)
 
@@ -257,3 +263,4 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
   libde265 LGPLv3 and x265 GPLv2+ in debian/copyright). Compare opens HEIC at full size. 239 tests + 6 fs.
 - **Area names (0.3.7)**: Settings › Area names groups places under your own name (island, park, region);
   config.area_names. 243 tests + 6 fs.
+- **CI + releases**: GitHub Actions tests every push; tags publish the .deb as a GitHub Release.

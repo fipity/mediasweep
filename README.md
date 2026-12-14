@@ -1,5 +1,7 @@
 # mediasweep
 
+[![Tests](https://github.com/fipity/mediasweep/actions/workflows/tests.yml/badge.svg)](https://github.com/fipity/mediasweep/actions/workflows/tests.yml)
+
 A Linux desktop app (Ubuntu, PySide6) that tidies your media across your laptop
 and USB/external drives, safely:
 
@@ -242,6 +244,12 @@ be put back from History.
 
 ## Install (Ubuntu .deb)
 
+**Ubuntu 26.04:** download the `.deb` from the
+[latest release](https://github.com/fipity/mediasweep/releases/latest) and run
+`sudo apt install ./mediasweep_<version>_amd64.deb`.
+
+**Other Ubuntu releases**, or to build it yourself:
+
 ```bash
 packaging/build-deb.sh            # makes dist/mediasweep_0.3.7_amd64.deb (needs internet for PyPI)
 sudo apt install ./dist/mediasweep_0.3.7_amd64.deb
@@ -253,6 +261,11 @@ adds **mediasweep** to the app menu, and pulls in `exiftool`. `ffmpeg` is
 recommended. Build it on the Ubuntu release you install it on: the bundled
 wheels match that release's Python. `packaging/build-deb.sh --check` also
 tests an offline install in a temp folder.
+
+Releases are built by GitHub Actions: pushing a tag `vX.Y.Z` that matches the
+version in `src/mediasweep/__init__.py` runs the tests, builds the `.deb` in an
+Ubuntu 26.04 container, test-installs it offline and attaches it (with
+`SHA256SUMS`) to a GitHub Release. Every push runs the tests on Python 3.12 and 3.14.
 
 Remove with `sudo apt remove mediasweep`. Your settings, caches and History
 stay in `~/.config`, `~/.cache` and `~/.local/share/mediasweep`.

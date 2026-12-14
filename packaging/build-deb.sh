@@ -18,6 +18,8 @@ VERSION="$("$PY" -c "import re,sys; print(re.search(r'__version__ = \"(.+?)\"', 
            "$ROOT/src/mediasweep/__init__.py")"
 ARCH="$(dpkg --print-architecture)"
 PYVER="$("$PY" -c 'import sys; print(f"{sys.version_info[0]}.{sys.version_info[1]}")')"
+# The bundled wheels (numpy, PySide6, blake3, ...) only fit this Python: say so, so apt refuses other releases.
+PYNEXT="$("$PY" -c 'import sys; print(f"{sys.version_info[0]}.{sys.version_info[1] + 1}")')"
 OUT="$ROOT/dist"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -52,6 +54,7 @@ done
 SIZE="$(du -sk --exclude=DEBIAN "$STAGE" | cut -f1)"
 SIZE=$((SIZE * 3))   # the venv built on install roughly doubles what the wheels take
 sed -e "s/@VERSION@/$VERSION/" -e "s/@ARCH@/$ARCH/" -e "s/@SIZE@/$SIZE/" \
+    -e "s/@PYVER@/$PYVER/" -e "s/@PYNEXT@/$PYNEXT/" \
     "$ROOT/packaging/debian/control.in" > "$STAGE/DEBIAN/control"
 
 mkdir -p "$OUT"
