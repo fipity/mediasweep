@@ -2,7 +2,7 @@
 
 - Videos: one frame (10 % in, at most 60 s) grabbed with ffmpeg.
 - RAW photos (.dng, .cr2, .nef, ...): the JPEG preview the camera embedded, via exiftool.
-- HEIC: decoded with Pillow if the optional pillow-heif package is installed.
+- HEIC: decoded with Pillow through pillow-heif (bundled; see enable_heif).
 
 Read-only for the source file: ffmpeg/exiftool only read it, and every thumbnail is
 written into ~/.cache/mediasweep/thumbs, never next to the file. Cached by path,
@@ -130,12 +130,25 @@ def _orient_like(raw: str, im):
     return im.rotate(rot, expand=True) if rot else im
 
 
-def _heic(path: str, out: str) -> bool:
-    try:
-        import pillow_heif  # type: ignore
+_heif: bool | None = None
 
-        pillow_heif.register_heif_opener()
-    except ImportError:
+
+def enable_heif() -> bool:
+    """Teach Pillow to open HEIC/HEIF (iPhone photos). Done once; False if pillow-heif can't load."""
+    global _heif
+    if _heif is None:
+        try:
+            import pillow_heif  # type: ignore
+
+            pillow_heif.register_heif_opener()
+            _heif = True
+        except Exception:
+            _heif = False
+    return _heif
+
+
+def _heic(path: str, out: str) -> bool:
+    if not enable_heif():
         return False
     from PIL import Image, ImageOps
 

@@ -18,8 +18,8 @@ sudo apt install libimage-exiftool-perl ffmpeg
 ```
 
 Python packages (PySide6, Pillow, numpy, guessit, ...) are installed by pip
-below. For iPhone HEIC photos in *Similar photos*, also install the optional
-`pillow-heif` package: `.venv/bin/pip install pillow-heif`.
+below. iPhone HEIC photos are handled by the `pillow-heif` package, which is
+installed with everything else.
 
 ## Development install
 
@@ -80,7 +80,7 @@ Tests never contact TMDB: `tests/fake_tmdb.py` stands in for it.
 
 ```bash
 packaging/build-deb.sh --check
-sudo apt install ./dist/mediasweep_0.3.5_amd64.deb
+sudo apt install ./dist/mediasweep_0.3.6_amd64.deb
 ```
 
 The script downloads wheels for mediasweep and its dependencies from PyPI into

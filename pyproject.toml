@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mediasweep"
-version = "0.3.5"
+version = "0.3.6"
 description = "Find duplicates, rename movies & TV, and sort photos by date and place — safely, with preview and undo."
 readme = "README.md"
 license = "MIT"
@@ -19,6 +19,7 @@ dependencies = [
     "pyshp>=2.3",
     "Pillow>=10",
     "numpy>=2.0",
+    "pillow-heif>=0.18",
 ]
 
 [project.optional-dependencies]

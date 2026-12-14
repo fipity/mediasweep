@@ -76,7 +76,7 @@ src/mediasweep/
     media/extras.py      subtitles (find_subtitles: next to / Subs/ / Subs/<stem>/; tags_from -> lang/forced/sdh;
                          name_subtitles -> Stem[.N].lang[.forced][.sdh].ext), is_junk, release_folders
     media/thumbs.py      thumbnails Qt can't make: video frame (ffmpeg), RAW embedded preview (exiftool),
-                         HEIC (pillow-heif if installed); cache/thumbs keyed by path+size+mtime (empty file =
+                         HEIC (pillow-heif, enable_heif() registers it once); cache/thumbs keyed by path+size+mtime (empty file =
                          failed); probe() = ffprobe width/height/duration (versions.probe prefers it)
     media/opensubs.py    OpenSubtitles.com REST v1 client (Api-Key + "mediasweep vX" UA; login -> 24 h token cached
                          0600 in cache, password never written by it; sorted lower-case params; 429 retry, 401
@@ -235,7 +235,7 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - **Phase 8 done**: .deb (103 MB, offline venv on install, checked with --check), icon + desktop entry, demo
   folder builder, screenshots from it. 189 tests + 6 fs. v1 complete.
 - **Public since 2026-12-14** (owner approved after the secret/personal-data scan of files and full history:
-  nothing found). Keep it that way: no secrets, personal paths or real GPS in commits. Later list: "prefer island/park names", bundle pillow-heif for HEIC.
+  nothing found). Keep it that way: no secrets, personal paths or real GPS in commits. Later list: "prefer island/park names".
 - **After v1**: video/RAW thumbnails (ffmpeg, exiftool preview) in the Photos list and Duplicates pane, ffprobe
   for version quality, subtitles trashed/restored with a lower-quality movie. 196 tests + 6 fs.
 - **Add subtitles (0.2.0)**: OpenSubtitles.com + own sidecars embedded into the video (remux op, undoable),
@@ -249,3 +249,5 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
   (per drive: moved, Trash holds, free once emptied, Open Trash). The app never empties the Trash. 231 tests + 6 fs.
 - **Two-place event names (0.3.5)**: names come from the photos' own places, not the centre; "A & B" when a
   second place has a fair share. 236 tests + 6 fs.
+- **HEIC bundled (0.3.6)**: pillow-heif is a required dependency (in the .deb; licences of its bundled libheif,
+  libde265 LGPLv3 and x265 GPLv2+ in debian/copyright). Compare opens HEIC at full size. 239 tests + 6 fs.

@@ -238,8 +238,8 @@ be put back from History.
 ## Install (Ubuntu .deb)
 
 ```bash
-packaging/build-deb.sh            # makes dist/mediasweep_0.3.5_amd64.deb (needs internet for PyPI)
-sudo apt install ./dist/mediasweep_0.3.5_amd64.deb
+packaging/build-deb.sh            # makes dist/mediasweep_0.3.6_amd64.deb (needs internet for PyPI)
+sudo apt install ./dist/mediasweep_0.3.6_amd64.deb
 ```
 
 The package installs to `/opt/mediasweep` with its own Python environment
@@ -299,7 +299,9 @@ a `.env` file for development (see `.env.example`). Never commit a real key.
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). The .deb also contains third-party packages under
+their own licences (listed in `/usr/share/doc/mediasweep/copyright`), among them
+pillow-heif for HEIC photos, which bundles libheif and libde265 (LGPLv3) and x265 (GPLv2+).
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
 

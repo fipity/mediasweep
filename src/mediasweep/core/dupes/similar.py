@@ -21,6 +21,7 @@ import numpy as np
 
 from ..cache import HashCache
 from ..drives import Drive
+from ..media.thumbs import enable_heif
 from ..scanner import DRIVE_GONE_ERRNOS, FileEntry, Progress, ScanControl, default_drive_present
 from .exact import DupGroup, DupResult, collapse_hardlinks
 
@@ -29,12 +30,7 @@ MIN_DETAIL = 3.0       # std-dev of the thumbnail's grey levels; below this a ph
 ASPECT_TOLERANCE = 0.12  # |log(aspect a / aspect b)|: about 12 %
 COLOUR_TOLERANCE = 12.0  # mean difference of the 27 colour-layout values (0-255)
 
-try:  # HEIC (iPhone photos) when the optional pillow-heif package is installed
-    import pillow_heif  # type: ignore
-
-    pillow_heif.register_heif_opener()
-except Exception:  # pragma: no cover - optional
-    pass
+enable_heif()  # HEIC (iPhone photos)
 
 
 def fingerprint(path: str) -> tuple[int | None, int, int, bytes]:

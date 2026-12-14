@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QImageReader, QPainter, QPixmap
+from PySide6.QtGui import QColor, QImage, QImageReader, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QDialog, QGraphicsPixmapItem, QGraphicsScene, QGraphicsView, QHBoxLayout, QLabel, QPushButton,
     QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
@@ -27,7 +27,10 @@ IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff"}
 
 def load_image(path: str) -> tuple[QPixmap, QSize]:
     """The photo (EXIF rotation applied) and its real size in pixels."""
-    if os.path.splitext(path)[1].lower() not in IMAGE_EXT:
+    ext = os.path.splitext(path)[1].lower()
+    if ext in thumbs.HEIC_EXTS and thumbs.enable_heif():
+        return _load_with_pillow(path)
+    if ext not in IMAGE_EXT:
         t = thumbs.make(path) if thumbs.needs_helper(path) else None
         return (QPixmap(t) if t else QPixmap()), QSize()
     reader = QImageReader(path)
@@ -44,9 +47,27 @@ def load_image(path: str) -> tuple[QPixmap, QSize]:
     return QPixmap.fromImage(img), real
 
 
+def _load_with_pillow(path: str) -> tuple[QPixmap, QSize]:
+    """HEIC and other formats Qt can't read: full picture (up to MAX_SIDE), turned upright."""
+    try:
+        from PIL import Image, ImageOps
+
+        with Image.open(path) as im:
+            im = ImageOps.exif_transpose(im)
+            real = QSize(*im.size)
+            im = im.convert("RGBA")
+            im.thumbnail((MAX_SIDE, MAX_SIDE))
+            data = im.tobytes()
+            img = QImage(data, im.width, im.height, 4 * im.width, QImage.Format_RGBA8888).copy()
+        return QPixmap.fromImage(img), real
+    except Exception:
+        return QPixmap(), QSize()
+
+
 def sharpness(path: str) -> float | None:
     """Variance of the Laplacian of a grey copy (higher = more fine detail = sharper)."""
     try:
+        thumbs.enable_heif()
         import numpy as np
         from PIL import Image, ImageOps
 

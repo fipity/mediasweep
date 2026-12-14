@@ -10,7 +10,10 @@ Files: opt/mediasweep/wheels/*
 Comment: Third-party Python packages, each under its own licence (see the
  METADATA file inside each wheel). Notably PySide6/Qt (LGPLv3), Pillow (MIT-CMU),
  numpy (BSD-3-Clause), guessit (LGPLv3), httpx (BSD-3-Clause), blake3
- (Apache-2.0 OR CC0-1.0), xxhash (BSD-2-Clause), pyshp (MIT), tomli-w (MIT).
+ (Apache-2.0 OR CC0-1.0), xxhash (BSD-2-Clause), pyshp (MIT), tomli-w (MIT),
+ pillow-heif (BSD-3-Clause) for HEIC photos, whose wheel bundles libheif and
+ libde265 (LGPLv3) and the x265 encoder (GPLv2+, present in the wheel but only
+ decoding is used).
 
 Comment: Data used at run time, downloaded only when the user asks:
  place names from the Australian Bureau of Statistics (Suburbs and Localities
