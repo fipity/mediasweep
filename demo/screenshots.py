@@ -120,8 +120,14 @@ shot("photos.png")
 w.photos.tabs.setCurrentWidget(w.photos.map)
 ev = w.photos.events
 sintra = next(ev.topLevelItem(i) for i in range(ev.topLevelItemCount()) if "Sintra" in ev.topLevelItem(i).text(0))
+from mediasweep.ui import map_view  # noqa: E402
+map_view.FIT_MS = map_view.ANIM_MS = 0   # still pictures: no glide
+ev.setCurrentItem(ev.topLevelItem(0))   # "All events": the ones around Lisbon merge into one dot
+app.processEvents()
+shot("photos-map-all.png")
 ev.setCurrentItem(sintra)
-w.photos.map.view.scale(0.25, 0.25)   # zoom out a little: Cabo da Roca and Lisbon in view too
+m = w.photos.map
+m.view.glide(m.view.scale_now() * 0.12, m.view.centre_now(), ms=0)   # zoom out: Cabo da Roca and Lisbon too
 shot("photos-map.png")
 w.close()
 shutil.rmtree(tmp, ignore_errors=True)

@@ -437,7 +437,7 @@ class PhotosView(QWidget):
         self.preview.set_group(g)
         if g is None:
             self.map.select(None)
-            self.map.fit()
+            self.map.fit(animate=True)
         else:
             ev = self._events[int(g)]
             self.map.select(int(g), [(i.lat, i.lon) for i in ev.items if i.gps_ok])

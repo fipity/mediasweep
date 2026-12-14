@@ -21,6 +21,7 @@ Scans only ever read files.
 |---|---|
 | ![Exact duplicates](docs/screenshots/exact-duplicates.png) | ![Similar photos](docs/screenshots/similar-photos.png) |
 | ![Same movie, different quality](docs/screenshots/movie-versions.png) | ![Movies & TV](docs/screenshots/movies-tv.png) |
+| ![Map: nearby events merged into one dot](docs/screenshots/photos-map-all.png) | ![Map zoomed in: they split apart](docs/screenshots/photos-map.png) |
 
 All screenshots use the made-up demo folder (see *Try it with demo files*).
 
@@ -211,16 +212,22 @@ All screenshots use the made-up demo folder (see *Try it with demo files*).
 - **Exact copies are left alone**: a photo that is byte-for-byte the same as
   one already in your library (or another one in the same batch) is shown but
   not moved. Untick *Leave exact copies alone* to sort them anyway.
-- **Map** tab: each event is a dot; click one to select it. The map is a plain
-  offline grid unless you turn on *Online map tiles*. Then OpenStreetMap
+- **Map** tab: each event is a dot; click one to select it. Events that would
+  sit on top of each other merge into one bigger dot with a number, labelled
+  e.g. *Sintra + 3 more* (hover to see them all). They split apart as you zoom
+  in, and clicking a merged dot zooms in just far enough to separate them (or
+  lists them, if they're at the very same spot). Labels never overlap: a
+  smaller event's label is hidden until there's room. The mouse wheel, touchpad
+  and double-click zoom smoothly around the pointer, and *Fit* and picking an
+  event glide there. The map is a plain offline grid unless you turn on *Online map tiles*. Then OpenStreetMap
   pictures are downloaded (asked first, off by default): the tile server can
   see which area you're looking at, but never your photos or their GPS data.
 
 ## Install (Ubuntu .deb)
 
 ```bash
-packaging/build-deb.sh            # makes dist/mediasweep_0.3.1_amd64.deb (needs internet for PyPI)
-sudo apt install ./dist/mediasweep_0.3.1_amd64.deb
+packaging/build-deb.sh            # makes dist/mediasweep_0.3.2_amd64.deb (needs internet for PyPI)
+sudo apt install ./dist/mediasweep_0.3.2_amd64.deb
 ```
 
 The package installs to `/opt/mediasweep` with its own Python environment

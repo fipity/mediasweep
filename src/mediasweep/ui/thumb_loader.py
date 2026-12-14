@@ -27,7 +27,10 @@ class _Job(QRunnable):
             out = thumbs.make(self.path)
         except Exception:  # a thumbnail must never take anything down
             out = None
-        self.signals.done.emit(self.path, out)
+        try:
+            self.signals.done.emit(self.path, out)
+        except RuntimeError:  # the app closed while this thumbnail was being made
+            pass
 
 
 class ThumbLoader(QObject):

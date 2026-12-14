@@ -131,7 +131,11 @@ src/mediasweep/
     photos_view.py       Photos & Videos tab: PhotoScanJob (+ duplicate check), event list (one row per event;
                          Rename/Merge/Split here/Reset) + Files|Map tabs, sliders re-split live, PlacesDialog, Sort
     map_view.py          QGraphicsView map: offline lat/lon grid by default; OSM tiles only after a Yes
-                         (config.map_tiles_online), z/x/y only, 2 at a time, cached in cache/tiles
+                         (config.map_tiles_online), z/x/y only, 2 at a time, cached in cache/tiles, fetched when
+                         the view settles (120 ms), old zoom level kept until the new one is complete.
+                         cluster_points (screen-space, CLUSTER_PX 30, biggest first) -> _Marker per cluster (count
+                         + "X + N more", label hidden if it'd overlap a bigger one); _Canvas.glide() animates
+                         (log scale, OutCubic; wheel keeps the point under the mouse; ANIM_MS/FIT_MS, tests set 0)
     thumb_loader.py      ThumbLoader (2 threads): pixmap(path, size) -> cached or None + ready(path) later;
                          used by the Photos list (PreviewModel.update_rows) and the Duplicates preview pane
     workers.py           QRunnable wrappers; signals carry results back to the UI thread
@@ -235,3 +239,5 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
   Settings > Subtitles (key, login, languages, SDH). 209 tests + 6 fs.
 - **Side-by-side compare (0.3.0)**: Duplicates > Compare… for exact and similar groups. 214 tests + 6 fs.
 - **Time left (0.3.1)**: every progress display shows an estimate and finish time. 222 tests + 6 fs.
+- **Map (0.3.2)**: nearby events merge into one dot until zoomed in, labels never overlap, smooth zoom.
+  229 tests + 6 fs.
