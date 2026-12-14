@@ -358,3 +358,7 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - **Phone import (0.4.0)**: Photos & Videos > Import from phone… (gvfs MTP/PTP, copy-only, earlier imports and
   library copies skipped, phone thumbnails made in the background). 252 tests + 6 fs. Not yet tried with a real
   phone.
+- **Redesign phase 8 (0.5.0)**: accessible names on every control (tests walk each page), small-window fixes (wrapping
+  hints, middle-elided paths), "~" for home paths in the Duplicates pane and Trash confirmation, Done buttons wrap
+  into rows, README screenshots + `docs/demo.gif` (`demo/screenshots.py --set gif`), `docs/showcase.md` (30 s Reel
+  shot list). 301 tests + 6 fs.

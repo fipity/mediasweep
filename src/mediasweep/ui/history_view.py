@@ -43,11 +43,13 @@ class HistoryView(QWidget):
         self.drives: list[Drive] = []
 
         self.batches = QTreeWidget()
+        self.batches.setAccessibleName("Changes")
         self.batches.setHeaderLabels(["When", "What", "Files", "Space freed", "Status"])
         self.batches.setRootIsDecorated(False)
         self.batches.currentItemChanged.connect(self._show_ops)
 
         self.ops = QTreeWidget()
+        self.ops.setAccessibleName("Files in this change")
         self.ops.setHeaderLabels(["File", "Moved to", "Status", "Size", "Note"])
         self.ops.setRootIsDecorated(False)
         self.ops.setSelectionMode(QTreeWidget.ExtendedSelection)

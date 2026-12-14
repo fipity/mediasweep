@@ -3,6 +3,7 @@ groups, keep rules, manual ticks and a preview pane. One class, three kinds."""
 
 from __future__ import annotations
 
+import html
 import os
 
 from PySide6.QtCore import QSize, Qt, QUrl, Signal
@@ -16,7 +17,7 @@ from ..core.drives import Drive
 from ..core.media import thumbs
 from ..core.dupes.exact import DupFile, DupGroup, DupResult
 from ..core.dupes.rules import KEEP_RULES, apply_rule, can_select
-from .fmt import human_size, human_time
+from .fmt import human_size, human_time, short_home
 from .dupe_cards import GroupCards
 from .thumb_loader import loader
 from . import theme, widgets
@@ -103,8 +104,8 @@ class PreviewPane(widgets.Card):
         else:
             self.image.setPixmap(pix)
         lines = [
-            f"<b>{os.path.basename(f.path)}</b>" + (f" · {f.details}" if f.details else ""),
-            theme.span(f.path, "muted"),
+            f"<b>{html.escape(os.path.basename(f.path))}</b>" + (f" · {f.details}" if f.details else ""),
+            theme.span(html.escape(short_home(os.path.dirname(f.path))), "muted"),
             f"{drive_name} · {human_size(f.entry.size)}" + (f" · {dims}" if dims else ""),
             f"Modified {human_time(f.entry.mtime_ns)}",
         ]
@@ -150,10 +151,12 @@ class ExactDupesView(QWidget):
         self.summary.setWordWrap(True)
         self.summary.setTextFormat(Qt.RichText)
         self.rule = QComboBox()
+        self.rule.setAccessibleName("Which copy to keep")
         for key in TEXTS[kind]["rules"]:
             self.rule.addItem(KEEP_RULES[key], key)
         self.rule_drive = QComboBox()
         self.rule_drive.setToolTip("Drive whose copy is kept")
+        self.rule_drive.setAccessibleName("Drive whose copy is kept")
         self.rule.currentIndexChanged.connect(
             lambda: self.rule_drive.setVisible(self.rule.currentData() == "drive"))
         self.rule_drive.setVisible(False)
@@ -205,6 +208,7 @@ class ExactDupesView(QWidget):
         rules.addWidget(self.compare_btn)
 
         self.tree = QTreeWidget()
+        self.tree.setAccessibleName("Duplicate groups")
         self.tree.setHeaderLabels(["Name", "Folder", "Drive", "Size", "Modified"] if kind == "exact" else
                                   ["Name", "Folder", "Drive", "Size", "Modified",
                                    "Picture" if kind == "similar" else "Quality"])

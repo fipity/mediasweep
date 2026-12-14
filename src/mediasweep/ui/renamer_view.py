@@ -102,6 +102,7 @@ class MatchDialog(QDialog):
         row.addWidget(search)
 
         self.results = QListWidget()
+        self.results.setAccessibleName("Search results")
         self.results.setIconSize(QSize(46, 69))
         self.results.itemDoubleClicked.connect(lambda *_: self._ok())
         self.whole_show = QCheckBox("Use this for every episode of the same show")
@@ -250,7 +251,7 @@ class RenamerView(QWidget):
         self.summary.setTextFormat(Qt.RichText)
         bottom = QHBoxLayout()
         bottom.addWidget(widgets.label("Nothing changes until you click Rename & move. Undo any time from History.",
-                                       "muted"), 1)
+                                       "muted", wrap=True), 1)
         bottom.addWidget(self.summary)
         bottom.addWidget(self.preview.apply_btn)   # one Apply button, whichever view is showing
         lay = QVBoxLayout(self)

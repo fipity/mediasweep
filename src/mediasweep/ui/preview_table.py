@@ -150,6 +150,7 @@ class PreviewTable(QWidget):
         self.model: PreviewModel | None = None
         self.proxy = _Filter()
         self.view = QTableView()
+        self.view.setAccessibleName("Files and where they go")
         self.view.setModel(self.proxy)
         self.view.setSortingEnabled(False)
         self.view.setSelectionBehavior(QTableView.SelectRows)
@@ -165,6 +166,7 @@ class PreviewTable(QWidget):
 
         self.summary = QLabel()
         self.show_combo = QComboBox()
+        self.show_combo.setAccessibleName("Show which files")
         self.show_combo.addItem("Show all", "all")
         self.show_combo.addItem("Only problems", "problems")
         self.show_combo.addItem("Only ticked", "ticked")

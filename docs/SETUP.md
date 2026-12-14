@@ -67,7 +67,7 @@ Nothing is ever written to a drive being scanned.
 1. Create a free account at themoviedb.org.
 2. Go to Settings → API and request a developer key.
 3. Paste the "API Key (v3 auth)" (or the longer "API Read Access Token") into
-   mediasweep's **File → Settings**, and click **Test key**. Or put
+   mediasweep's **Settings** page, and click **Test key**. Or put
    `TMDB_API_KEY=...` in a `.env` file in the project folder for development:
    a key from the environment or `.env` is used but never copied into
    `config.toml`.
@@ -80,7 +80,7 @@ Tests never contact TMDB: `tests/fake_tmdb.py` stands in for it.
 
 ```bash
 packaging/build-deb.sh --check
-sudo apt install ./dist/mediasweep_0.4.0_amd64.deb
+sudo apt install ./dist/mediasweep_0.5.0_amd64.deb
 ```
 
 The script downloads wheels for mediasweep and its dependencies from PyPI into

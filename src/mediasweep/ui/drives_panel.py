@@ -35,6 +35,7 @@ class DrivesPanel(QWidget):
         self._sig = ""
 
         self.tree = QTreeWidget()
+        self.tree.setAccessibleName("Drives and folders to look in")
         self.tree.setHeaderLabels(["Scan", "Size", "Free", "Type"])
         self.tree.setRootIsDecorated(False)
         self.tree.setTextElideMode(Qt.ElideMiddle)
@@ -51,6 +52,7 @@ class DrivesPanel(QWidget):
         row.addWidget(rm_btn)
 
         self.excludes = QListWidget()
+        self.excludes.setAccessibleName("Folders and names to skip")
         self.excludes.addItems(config.excluded)
         ex_add = QPushButton("Folder…")
         ex_add.setToolTip("Skip a folder: it and everything in it is never scanned")

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
@@ -10,7 +12,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..core.dupes.trash_runner import TrashPlan, TrashReport
-from .fmt import human_size
+from .fmt import human_size, short_home
 from . import theme
 
 
@@ -35,6 +37,7 @@ class ConfirmTrashDialog(QDialog):
         self.warning.setVisible(bool(warning))
 
         table = QTableWidget(len(plan.drives), 5)
+        table.setAccessibleName("Space per drive")
         table.setHorizontalHeaderLabels(["Drive", "Files", "Space freed", "Free now → once emptied", "Goes to"])
         table.verticalHeader().setVisible(False)
         table.setEditTriggers(QTableWidget.NoEditTriggers)
@@ -55,19 +58,22 @@ class ConfirmTrashDialog(QDialog):
         table.setMaximumHeight(36 + 30 * max(1, len(plan.drives)))
 
         note = QLabel("Files on USB and external drives go to that drive's own hidden Trash folder "
-                      "(.Trash-1000), so nothing is copied onto the laptop.")
+                      f"(.Trash-{os.getuid()}), so nothing is copied onto the laptop.")
         note.setWordWrap(True)
         theme.set_role(note, "muted")
 
         files = QTreeWidget()
+        files.setAccessibleName("Files to move to the Trash")
         files.setHeaderLabels(["File", "Size"])
         files.setRootIsDecorated(False)
         files.setTextElideMode(Qt.ElideMiddle)
         for item in plan.items:
             for i, p in enumerate(item.paths):
-                label = p if i == 0 else f"{p}   (hard link to the same data)"
+                label = short_home(p) if i == 0 else f"{short_home(p)}   (hard link to the same data)"
                 size = human_size(item.file.entry.size) if i == 0 else ""
-                files.addTopLevelItem(QTreeWidgetItem([label, size]))
+                row = QTreeWidgetItem([label, size])
+                row.setToolTip(0, p)
+                files.addTopLevelItem(row)
             if item.freed == 0:
                 files.addTopLevelItem(QTreeWidgetItem(
                     ["   ↳ frees no space: other hard links outside this scan still use the data", ""]))
@@ -110,6 +116,7 @@ class TrashDoneDialog(QDialog):
 
         rows = sorted(report.space.values(), key=lambda s: s.name.lower())
         self.table = table = QTableWidget(len(rows), 6)
+        table.setAccessibleName("Space per drive")
         table.setHorizontalHeaderLabels(["Drive", "Moved", "Free now", "Its Trash holds", "Free once emptied", "Trash"])
         table.verticalHeader().setVisible(False)
         table.setEditTriggers(QTableWidget.NoEditTriggers)
@@ -139,6 +146,7 @@ class TrashDoneDialog(QDialog):
         if report.skipped:
             lay.addWidget(QLabel(f"<b>{plural(len(report.skipped), 'file')} left alone, for safety</b>"))
             skipped = QTreeWidget()
+            skipped.setAccessibleName("Files left alone")
             skipped.setHeaderLabels(["File", "Why"])
             skipped.setRootIsDecorated(False)
             skipped.setTextElideMode(Qt.ElideMiddle)

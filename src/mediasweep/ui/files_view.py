@@ -189,7 +189,8 @@ class MoveView(QWidget):
         self.summary = widgets.label("", "")
         self.summary.setTextFormat(Qt.RichText)
         bottom = QHBoxLayout()
-        bottom.addWidget(widgets.label("Nothing moves until you click Move. Undo any time from History.", "muted"), 1)
+        bottom.addWidget(widgets.label("Nothing moves until you click Move. Undo any time from History.", "muted",
+                                       wrap=True), 1)
         bottom.addWidget(self.summary)
         bottom.addWidget(self.preview.apply_btn)
         lay = QVBoxLayout(self)

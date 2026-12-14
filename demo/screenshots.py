@@ -2,6 +2,7 @@
 
     QT_QPA_PLATFORM=offscreen .venv/bin/python demo/screenshots.py
     ... demo/screenshots.py --set shell --themes light,dark --out /tmp/shots   # pages, both themes
+    ... demo/screenshots.py --set gif          # docs/demo.gif: Tidy this drive, start to finish (needs Pillow)
 
 Runs entirely in a temp folder with its own HOME, config and cache, one fake
 "Demo disk" drive, and the test suite's fake TMDB server (no network). Place names
@@ -44,9 +45,10 @@ from mediasweep.core.media import tmdb  # noqa: E402
 from mediasweep.ui import drives_panel  # noqa: E402
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--set", choices=["readme", "shell", "wizard", "polish"], default="readme")
+ap.add_argument("--set", choices=["readme", "shell", "wizard", "polish", "gif"], default="readme")
 ap.add_argument("--themes", default="light")
 ap.add_argument("--out", default=str(OUT))
+ap.add_argument("--size", default="1440x860", help="window size, e.g. 1024x700 to check a small screen")
 args = ap.parse_args()
 OUT = Path(args.out)
 THEMES = args.themes.split(",")
@@ -90,7 +92,7 @@ from mediasweep.ui.main_window import MainWindow  # noqa: E402
 
 theme.install(app, THEMES[0])
 w = MainWindow()
-w.resize(1440, 860)
+w.resize(*(int(n) for n in args.size.split("x")))
 w.show()
 
 
@@ -107,6 +109,10 @@ def settle(cond=lambda: True, timeout=60.0) -> None:
 
 def shot(name: str) -> None:
     settle()
+    end = time.time() + 0.45      # let a page fade (wizard step change) finish
+    while time.time() < end:
+        app.processEvents()
+        time.sleep(0.02)
     OUT.mkdir(parents=True, exist_ok=True)
     w.grab().save(str(OUT / name))
     print("wrote", OUT / name)
@@ -134,6 +140,131 @@ def shots_of(widget, name: str) -> None:
 
 
 settle()
+if args.set == "gif":   # docs/demo.gif: one walk through the app with captions
+    from PIL import Image  # noqa: E402
+    from PySide6.QtCore import QRectF, Qt  # noqa: E402
+    from PySide6.QtGui import QColor, QImage, QPainter  # noqa: E402
+
+    from mediasweep.ui import main_window as mw  # noqa: E402
+    from mediasweep.ui import quick_look as ql  # noqa: E402
+
+    WIDTH = 960
+    frames: list[tuple[QImage, int]] = []
+
+    def wait(sec: float = 0.45) -> None:
+        settle()
+        end = time.time() + sec
+        while time.time() < end:
+            app.processEvents()
+            time.sleep(0.02)
+
+    def caption(img: QImage, text: str, top: bool = False) -> QImage:
+        c = theme.colours()
+        p = QPainter(img)
+        p.setRenderHint(QPainter.Antialiasing)
+        f = p.font()
+        f.setPixelSize(26)
+        f.setWeight(f.Weight.DemiBold)
+        p.setFont(f)
+        tw = p.fontMetrics().horizontalAdvance(text) + 56
+        r = QRectF((img.width() - tw) / 2, img.height() - (170 if top else 92), tw, 58)   # top: above a toast
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(c.text))
+        p.drawRoundedRect(r, 29, 29)
+        p.setPen(QColor(c.window))
+        p.drawText(r, Qt.AlignCenter, text)
+        p.end()
+        return img
+
+    def rec(text: str, ms: int = 2000, over=None, top: bool = False) -> None:
+        wait()
+        img = w.grab().toImage().convertToFormat(QImage.Format_RGB32)
+        if over is not None:   # a dialog: on top of the dimmed window
+            p = QPainter(img)
+            p.fillRect(img.rect(), QColor(0, 0, 0, 110))
+            d = over.grab().toImage()
+            p.drawImage((img.width() - d.width()) // 2, max(20, (img.height() - d.height()) // 2 - 30), d)
+            p.end()
+        frames.append((caption(img, text, top), ms))
+        print("frame", len(frames), text)
+
+    def to_pil(img: QImage) -> Image.Image:
+        img = img.convertToFormat(QImage.Format_RGB888)
+        im = Image.frombuffer("RGB", (img.width(), img.height()), bytes(img.constBits()), "raw", "RGB",
+                              img.bytesPerLine(), 1)
+        return im.resize((WIDTH, round(img.height() * WIDTH / img.width())), Image.LANCZOS)
+
+    w.start_scan()                                   # so Home has numbers to show
+    settle(lambda: w.scan_btn.isEnabled())
+    w.show_page("home", animate=False)
+    w.home.refresh()
+    rec("Your drives at a glance", 2400)
+    w.tidy_drive(DISK)
+    settle(lambda: w.scan_btn.isEnabled())
+    w.exact.cards.set_current(0, 0)
+    rec("Tidy this drive: duplicates first", 2200)
+    w.exact.apply_rule()
+    rec("One click marks the extra copies", 2200)
+    w.dup_tabs.setCurrentWidget(w.similar)
+    w.similar.rule.setCurrentIndex(0)
+    w.similar.apply_rule()
+    w.similar.cards.set_current(0, 0)
+    rec("Similar photos: the best one is kept", 2000)
+    w.similar.quick_look()
+    ql._open.resize(980, 640)
+    rec("Space: Quick Look", 1800, over=ql._open)
+    ql._open.close()
+    ql._open = None
+    w.dup_tabs.setCurrentWidget(w.exact)
+
+    def confirm(dlg):
+        dlg.resize(900, 560)
+        dlg.show()
+        rec("Nothing is deleted: each drive's own Trash", 2600, over=dlg)
+        dlg.close()
+        return mw.ConfirmTrashDialog.Accepted
+
+    mw.ConfirmTrashDialog.exec = confirm   # demo files in the temp folder only
+    w.trash_selected(w.exact)
+    settle(lambda: w.scan_btn.isEnabled() and w.dup_wizard.step == 4)
+    rec("Done, with Undo one click away", 2000)
+    w.tidy_next()
+    settle(lambda: w.renamer.preview.model is not None and w.renamer.find_btn.isEnabled())
+    rec("Next: movies & TV, matched on TMDB", 2400)
+    w.renamer.show_view("tree")
+    rec("Before & after: where every file goes", 2400)
+    w.renamer.show_view("matches")
+    w.tidy_next()
+    settle(lambda: w.photos.preview.model is not None and w.photos.find_btn.isEnabled())
+    cards = w.photos.event_cards
+    sintra = next((r for r in range(cards.model().rowCount())
+                   if "Sintra" in (cards.model().index(r, 0).data(Qt.UserRole + 2) or {}).get("title", "")), 1)
+    cards.setCurrentIndex(cards.model().index(sintra, 0))
+    rec("Then photos: events by time and place", 2600)
+    w.tidy_next()
+    rec("Every change is in History, and undoable", 2400, top=True)
+    theme.manager().set_mode("dark")
+    w.home.refresh()
+    rec("Light or dark, like Ubuntu", 2000, top=True)
+    theme.manager().set_mode("light")
+
+    out = (REPO / "docs" if args.out == str(REPO / "docs" / "screenshots") else Path(args.out)) / "demo.gif"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    pil = [to_pil(img) for img, _ms in frames]
+    seq, durs = [], []
+    for i, (im, (_img, ms)) in enumerate(zip(pil, frames)):
+        if i:   # a quick cross-fade from the previous frame
+            for a in (0.33, 0.66):
+                seq.append(Image.blend(pil[i - 1], im, a))
+                durs.append(70)
+        seq.append(im)
+        durs.append(ms)
+    pal = [im.quantize(colors=160, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE) for im in seq]
+    pal[0].save(out, save_all=True, append_images=pal[1:], duration=durs, loop=0, optimize=True, disposal=1)
+    print("wrote", out, f"{out.stat().st_size / 1e6:.1f} MB,", len(seq), "frames,", sum(durs) / 1000, "s")
+    w.close()
+    shutil.rmtree(tmp, ignore_errors=True)
+    sys.exit(0)
 if args.set == "polish":   # welcome, Quick Look, shortcuts, toast, drop highlight, main menu
     from mediasweep.ui import quick_look as ql  # noqa: E402
     from mediasweep.ui.shortcuts import ShortcutsDialog  # noqa: E402
@@ -273,38 +404,53 @@ if args.set == "wizard":   # the steps of a tool: Choose, Scan (frozen mid-way),
 w.show_page("duplicates", animate=False)
 w.start_scan()
 settle(lambda: w.scan_btn.isEnabled())
+w.show_page("home", animate=False)
+w.home.refresh()
+shot("home.png")
+theme.manager().set_mode("dark")
+w.home.refresh()
+shot("home-dark.png")
+theme.manager().set_mode("light")
+w.show_page("duplicates", animate=False)
 w.exact.apply_rule()
+w.exact.cards.set_current(0, 0)
 shot("exact-duplicates.png")
 w.dup_tabs.setCurrentWidget(w.similar)
 w.similar.rule.setCurrentIndex(0)
 w.similar.apply_rule()
-w.similar.tree.setCurrentItem(w.similar.tree.topLevelItem(0).child(0))
+w.similar.cards.set_current(0, 0)
 shot("similar-photos.png")
+w.similar.quick_look()
+from mediasweep.ui import quick_look as ql  # noqa: E402
+ql._open.resize(1100, 740)
+settle()
+ql._open.grab().save(str(OUT / "quick-look.png"))
+print("wrote", OUT / "quick-look.png")
+ql._open.close()
 w.dup_tabs.setCurrentWidget(w.versions)
 w.versions.apply_rule()
-w.versions.tree.setCurrentItem(w.versions.tree.topLevelItem(0).child(0))
+w.versions.cards.set_current(0, 0)
 shot("movie-versions.png")
 
 w.show_page("movies", animate=False)
 w.renamer.find()
 settle(lambda: w.renamer.preview.model is not None and w.renamer.find_btn.isEnabled())
 shot("movies-tv.png")
+w.renamer.show_view("tree")
+shot("movies-before-after.png")
+w.renamer.show_view("matches")
 
 w.show_page("photos", animate=False)
 w.photos.find()
 settle(lambda: w.photos.preview.model is not None and w.photos.find_btn.isEnabled())
+w.photos.event_cards.setCurrentIndex(w.photos.event_cards.model().index(1, 0))
 shot("photos.png")
 w.photos.tabs.setCurrentWidget(w.photos.map)
 ev = w.photos.events
-sintra = next(ev.topLevelItem(i) for i in range(ev.topLevelItemCount()) if "Sintra" in ev.topLevelItem(i).text(0))
 from mediasweep.ui import map_view  # noqa: E402
 map_view.FIT_MS = map_view.ANIM_MS = 0   # still pictures: no glide
 ev.setCurrentItem(ev.topLevelItem(0))   # "All events": the ones around Lisbon merge into one dot
 app.processEvents()
 shot("photos-map-all.png")
-ev.setCurrentItem(sintra)
-m = w.photos.map
-m.view.glide(m.view.scale_now() * 0.12, m.view.centre_now(), ms=0)   # zoom out: Cabo da Roca and Lisbon too
-shot("photos-map.png")
 w.close()
 shutil.rmtree(tmp, ignore_errors=True)

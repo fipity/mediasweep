@@ -334,7 +334,7 @@ class DonePanel(QWidget):
         self.body.setAlignment(Qt.AlignCenter)
         self.extra = QVBoxLayout()
         self.extra.setSpacing(theme.SPACE["s"])
-        self.buttons_row = QHBoxLayout()
+        self.buttons_row = QVBoxLayout()
         self.buttons_row.setSpacing(theme.SPACE["s"])
         self.buttons: dict[str, QPushButton] = {}
         card.lay.addWidget(self.icon, 0, Qt.AlignHCenter)
@@ -364,16 +364,23 @@ class DonePanel(QWidget):
             self.extra.addWidget(w)
         _clear(self.buttons_row)
         self.buttons = {}
-        self.buttons_row.addStretch(1)
         first = None
-        for text, kind, icon_name, fn in actions:
-            b = widgets.button(text, kind, icon_name or None)
-            b.clicked.connect(fn)
-            self.buttons[text] = b
-            self.buttons_row.addWidget(b)
-            if kind == "primary" and first is None:
-                first = b
-        self.buttons_row.addStretch(1)
+        per_row = 3 if len(actions) > 4 else 4   # five buttons: two centred rows, not one overflowing row
+        for start in range(0, len(actions), per_row):
+            row = QWidget()
+            rl = QHBoxLayout(row)
+            rl.setContentsMargins(0, 0, 0, 0)
+            rl.setSpacing(theme.SPACE["s"])
+            rl.addStretch(1)
+            for text, kind, icon_name, fn in actions[start:start + per_row]:
+                b = widgets.button(text.replace("&", "&&"), kind, icon_name or None)   # "&" is not a mnemonic
+                b.clicked.connect(fn)
+                self.buttons[text] = b
+                rl.addWidget(b)
+                if kind == "primary" and first is None:
+                    first = b
+            rl.addStretch(1)
+            self.buttons_row.addWidget(row)
         if first is not None:
             first.setDefault(True)
             first.setFocus()

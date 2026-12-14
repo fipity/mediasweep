@@ -18,13 +18,15 @@ and USB/external drives, safely:
 Every change is shown in a preview first, and every batch can be undone.
 Scans only ever read files.
 
-![Photos & Videos: events split by time and place](docs/screenshots/photos.png)
+![mediasweep: Tidy this drive, from duplicates to movies to photos](docs/demo.gif)
 
 | | |
 |---|---|
-| ![Exact duplicates](docs/screenshots/exact-duplicates.png) | ![Similar photos](docs/screenshots/similar-photos.png) |
-| ![Same movie, different quality](docs/screenshots/movie-versions.png) | ![Movies & TV](docs/screenshots/movies-tv.png) |
-| ![Map: nearby events merged into one dot](docs/screenshots/photos-map-all.png) | ![Map zoomed in: they split apart](docs/screenshots/photos-map.png) |
+| ![Home: your drives at a glance, what you could free, and Tidy this drive](docs/screenshots/home.png) | ![Home in the dark theme (follows Ubuntu's setting)](docs/screenshots/home-dark.png) |
+| ![Exact duplicates as cards: Keep or Trash on each copy](docs/screenshots/exact-duplicates.png) | ![Similar photos, the best one marked](docs/screenshots/similar-photos.png) |
+| ![Same movie, different quality](docs/screenshots/movie-versions.png) | ![Quick Look: Space shows any file big](docs/screenshots/quick-look.png) |
+| ![Movies & TV: one row per title with its TMDB match](docs/screenshots/movies-tv.png) | ![Before & after: where every file goes](docs/screenshots/movies-before-after.png) |
+| ![Photos & Videos: events split by time and place](docs/screenshots/photos.png) | ![Map: nearby events merged into one dot, split apart as you zoom](docs/screenshots/photos-map-all.png) |
 
 All screenshots use the made-up demo folder (see *Try it with demo files*).
 
@@ -41,6 +43,26 @@ All screenshots use the made-up demo folder (see *Try it with demo files*).
 | 6b | Photo sorter: map, edit/merge/split events, duplicate check first | ✅ done |
 | 7 | Similar photos, same movie in different quality | ✅ done |
 | 8 | .deb packaging, screenshots, demo | ✅ done |
+| 0.5 | New look: sidebar, step-by-step tools, cards, Quick Look, light/dark | ✅ done |
+
+## Using it
+
+- A **sidebar** with Home, Duplicates, Movies & TV, Photos & Videos, Files, History and Settings
+  (Ctrl+1 … Ctrl+7). It shrinks to icons on small screens (Ctrl+B).
+- **Home** shows each drive: used space, duplicates and free space, what you could free, and the last
+  change with an Undo button. **Tidy this drive** walks through Duplicates, Movies & TV and Photos for
+  that drive, one preview at a time.
+- Every tool goes **Choose → Scan → Review → Apply → Done**, with a progress card (Pause, Cancel, time
+  left) and a Done card with Undo.
+- **Review** the way that suits you: duplicate groups as cards with Keep/Trash on each copy (or the
+  classic list), one row per movie or show with its poster and match, photo events as cards with a
+  photo grid, and **Before & after** folder trees for any change.
+- **Quick Look**: Space shows the selected file big; arrows step through. Right-click any file for Open,
+  Show in folder and Copy path.
+- **Drop folders** on any page to start that tool on them. **Ctrl+Z** undoes the last change (after
+  asking). **F1** lists every shortcut.
+- Follows Ubuntu's **light/dark** setting live (or pick one in Settings), turns animations off when
+  the desktop does, and every control has a name for screen readers.
 
 ## Features so far
 
@@ -83,7 +105,7 @@ All screenshots use the made-up demo folder (see *Try it with demo files*).
   that doesn't check out is left alone and reported.
 - Hard links to the same data are trashed together, and the space freed is
   counted honestly (zero if another hard link elsewhere keeps the data).
-- **History** tab: every batch, every file and what happened to it, a plain-text
+- **History** page: every batch, every file and what happened to it, a plain-text
   log, and **Restore** (whole batch or selected files) that never overwrites
   anything. Works even if a USB stick mounts at a different path.
 - If the app is interrupted mid-batch, the next start works out what actually
@@ -129,8 +151,8 @@ All screenshots use the made-up demo folder (see *Try it with demo files*).
 - **Undo** any batch, or selected files, from History. Undo runs newest first,
   never overwrites, skips files you've changed since, and removes empty
   folders it created.
-- **Tools → Move files to a folder…** uses the engine directly: move a folder's
-  files to another folder or drive, with the full preview and undo.
+- **Files** page: move a folder's files to another folder or drive, with Before & after trees, the full
+  preview and undo.
 
 ### Movies & TV renamer
 
@@ -163,9 +185,9 @@ All screenshots use the made-up demo folder (see *Try it with demo files*).
   folder that holds nothing but the movie or show being moved, and only if that
   video is being moved too. Your own notes elsewhere are never touched.
 - Apply, then undo from History, like every other change.
-- **Add subtitles…** (on this tab, or Tools menu) embeds subtitles *into* the
+- **Add subtitles…** (Movies & TV options, the Files page or the ☰ menu) embeds subtitles *into* the
   video files, for every movie and episode in the ticked folders that doesn't
-  already carry your languages (File → Settings → Subtitles, e.g. `en, fr`):
+  already carry your languages (Settings → Subtitles, e.g. `en, fr`):
   - a subtitle file you already have next to the video (`Movie.en.srt`) is used
     first; otherwise the best match on [OpenSubtitles.com](https://www.opensubtitles.com)
     is downloaded: the one made for that exact file (matched by its fingerprint)
@@ -260,8 +282,8 @@ be put back from History.
 **Other Ubuntu releases**, or to build it yourself:
 
 ```bash
-packaging/build-deb.sh            # makes dist/mediasweep_0.4.0_amd64.deb (needs internet for PyPI)
-sudo apt install ./dist/mediasweep_0.4.0_amd64.deb
+packaging/build-deb.sh            # makes dist/mediasweep_0.5.0_amd64.deb (needs internet for PyPI)
+sudo apt install ./dist/mediasweep_0.5.0_amd64.deb
 ```
 
 The package installs to `/opt/mediasweep` with its own Python environment
@@ -288,7 +310,7 @@ stay in `~/.config`, `~/.cache` and `~/.local/share/mediasweep`.
 makes a folder of made-up files: photos with dates and GPS (a home in Lisbon,
 a weekend in Sintra, a day in Porto), exact and similar copies, a movie in two
 qualities, and badly named movies and episodes. Add the folder in mediasweep,
-tick it, and try each tab. Set the home area to Lisbon to see the Sintra
+tick it, and try each page. Set the home area to Lisbon to see the Sintra
 weekend become one event. `demo/screenshots.py` regenerates the screenshots
 from it.
 
@@ -307,7 +329,7 @@ See [docs/SETUP.md](docs/SETUP.md) for system packages and configuration.
 ## Configuration
 
 Settings live in `~/.config/mediasweep/config.toml` (readable only by you).
-The TMDB API key goes there via **File → Settings** (with a Test button), or in
+The TMDB API key goes there via **Settings** (with a Test button), or in
 a `.env` file for development (see `.env.example`). Never commit a real key.
 
 ## Privacy

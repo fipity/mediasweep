@@ -129,7 +129,7 @@ def main(dest: str) -> None:
         else:
             p.write_bytes((rel.encode() + b" made-up demo video ") * (40000 if "1080p" in rel else 20000))
     print(f"Made a demo folder at {root}")
-    print("In mediasweep: Add folder... -> choose it, tick it, then try each tab.")
+    print("In mediasweep: Add folder... -> choose it, tick it, then try each page.")
 
 
 if __name__ == "__main__":

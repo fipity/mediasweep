@@ -250,6 +250,7 @@ class MapView(QWidget):
         self.config = config
         self.scene = QGraphicsScene(QRectF(0, 0, WORLD, WORLD), self)
         self.view = _Canvas(self.scene)
+        self.view.setAccessibleName("Map of the events")
         self.view.zoomed.connect(self._zoomed)
         self.view.moved.connect(self._draw_background_quick)
         self.view.settled.connect(self._refresh)

@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+import html
 import os
 from collections import Counter
 
 from PySide6.QtCore import QSize, Qt, QThreadPool, Signal
-from PySide6.QtGui import QFont, QImageReader, QPixmap
+from PySide6.QtGui import QFont, QFontMetrics, QImageReader, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QGridLayout, QHBoxLayout, QInputDialog, QLabel,
-    QMessageBox, QProgressBar, QPushButton, QSlider, QSplitter, QTabWidget, QTreeWidget, QTreeWidgetItem,
+    QMessageBox, QProgressBar, QPushButton, QSizePolicy, QSlider, QSplitter, QTabWidget, QTreeWidget, QTreeWidgetItem,
     QVBoxLayout, QWidget,
 )
 
@@ -54,6 +55,38 @@ def thumbnail(m: FileMove) -> QPixmap | None:
         img = r.read()
         _thumbs[path] = QPixmap.fromImage(img) if not img.isNull() else None
     return _thumbs[path]
+
+
+class PathLabel(QLabel):
+    """A bold folder path shortened in the middle to fit, or a coloured note."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setTextFormat(Qt.RichText)
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.setMinimumWidth(80)
+        self.path = ""
+
+    def set_path(self, path: str) -> None:
+        self.path = path
+        self.setToolTip(path)
+        self._elide()
+
+    def set_rich(self, text: str) -> None:
+        self.path = ""
+        self.setToolTip("")
+        self.setText(text)
+
+    def resizeEvent(self, ev) -> None:
+        super().resizeEvent(ev)
+        if self.path:
+            self._elide()
+
+    def _elide(self) -> None:
+        f = self.font()
+        f.setBold(True)
+        fm = QFontMetrics(f)
+        self.setText(f"<b>{html.escape(fm.elidedText(self.path, Qt.ElideMiddle, max(60, self.width() - 2)))}</b>")
 
 
 def when(start, end) -> str:
@@ -181,10 +214,11 @@ class PhotosView(QWidget):
         self.phone_btn.setToolTip("Copy new photos and videos off an Android phone connected by USB, sorted into "
                                   "events.\nThe phone itself is never changed.")
         self.phone_btn.clicked.connect(self.import_phone)
-        self.lib_label = QLabel()
+        self.lib_label = PathLabel()
         self.lib_label.setTextFormat(Qt.RichText)
         self.places_label = QLabel()
-        self.dest_label = QLabel()
+        self.places_label.setWordWrap(True)
+        self.dest_label = PathLabel()
         self.dest_label.setTextFormat(Qt.RichText)
         choose = widgets.button("Change…", "", "folder-open")
         choose.setAccessibleName("Choose the folder to sort into")
@@ -251,6 +285,7 @@ class PhotosView(QWidget):
 
         self.status = widgets.label("", "muted", wrap=True)
         self.events = QTreeWidget()
+        self.events.setAccessibleName("Events")
         self.events.setHeaderLabels(["Event", "Files", "Days"])
         self.events.setRootIsDecorated(False)
         self.events.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -310,7 +345,8 @@ class PhotosView(QWidget):
         self.summary = widgets.label("", "")
         self.summary.setTextFormat(Qt.RichText)
         bottom = QHBoxLayout()
-        self.note = widgets.label("Nothing changes until you click Sort. Undo any time from History.", "muted")
+        self.note = widgets.label("Nothing changes until you click Sort. Undo any time from History.", "muted",
+                                  wrap=True)
         bottom.addWidget(self.note, 1)
         bottom.addWidget(self.summary)
         bottom.addWidget(self.preview.apply_btn)   # one Sort/Import button, whichever tab is showing
@@ -338,13 +374,13 @@ class PhotosView(QWidget):
     def refresh_settings(self) -> None:
         lib = self.library()
         if lib:
-            text = f"<b>{lib.replace(os.path.expanduser('~'), '~', 1)}</b>"
+            text = lib.replace(os.path.expanduser('~'), '~', 1)
         elif self.config.photo_library_drive:
             text = theme.span("library drive not connected", "trash")
         else:
             text = theme.span("choose a library folder", "trash")
-        self.lib_label.setText(text)
-        self.dest_label.setText(text)
+        for lab in (self.lib_label, self.dest_label):
+            lab.set_path(text) if lib else lab.set_rich(text)
         ready = self.places.sources()
         self.places_btn.setText(" Update…" if ready else " Download…")
         self.places_btn.setAccessibleName("Update place names" if ready else "Download place names")
