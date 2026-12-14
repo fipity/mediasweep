@@ -193,6 +193,7 @@ class ExactDupesView(QWidget):
         self.notice = QLabel()
         theme.set_role(self.notice, "review")
         self.trash_btn = QPushButton("Move selected to Trash…")
+        theme.set_kind(self.trash_btn, "danger")
         self.trash_btn.setEnabled(False)
         self.trash_btn.setToolTip("Shows exactly what will move, per drive, before anything happens.")
         self.trash_btn.clicked.connect(self.trash_requested)

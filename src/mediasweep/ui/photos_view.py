@@ -8,12 +8,14 @@ from collections import Counter
 from PySide6.QtCore import QSize, Qt, QThreadPool, Signal
 from PySide6.QtGui import QFont, QImageReader, QPixmap
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout, QInputDialog, QLabel,
+    QAbstractItemView, QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QGridLayout, QHBoxLayout, QInputDialog, QLabel,
     QMessageBox, QProgressBar, QPushButton, QSlider, QSplitter, QTabWidget, QTreeWidget, QTreeWidgetItem,
     QVBoxLayout, QWidget,
 )
 
 from ..core.config import Config
+from ..core.eta import Eta
+from .progress import show as show_progress
 from ..core import phones
 from ..core.drives import drive_for_path
 from ..core.photos import places as pl
@@ -23,12 +25,10 @@ from ..core.plan import FileMove, Plan
 from ..core.scanner import ScanControl
 from ..core.media import thumbs
 from .map_view import MapView
-from ..core.eta import Eta
-from .progress import show as show_progress
 from .preview_table import PreviewTable
 from .thumb_loader import loader
 from .workers import ApplyJob, PhotoScanJob, PlacesDownloadJob
-from . import theme
+from . import theme, widgets
 
 _thumbs: dict[str, QPixmap | None] = {}
 _QT_READABLE = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".tif", ".tiff", ".bmp"}
@@ -127,7 +127,13 @@ class PlacesDialog(QDialog):
 
 
 class PhotosView(QWidget):
+    """Photos & Videos. Options and the Find / Import buttons sit on the wizard's Choose step (self.options,
+    self.find_btn, self.phone_btn); the view itself is the Review step (sliders, events, files, map)."""
+
     applied = Signal()
+    stage = Signal(str)                               # scan / review / apply / done / choose
+    progressed = Signal(str, object, object, str)     # phase, done, total, current path
+    said = Signal(str)                                # a note for the Choose step
 
     def __init__(self, drives_panel, config: Config, open_settings, parent=None):
         super().__init__(parent)
@@ -141,33 +147,26 @@ class PhotosView(QWidget):
         self.places = pl.Places()
         self.phone: phones.Phone | None = None  # set while importing from a phone
 
-        intro = QLabel("Sorts photos and phone/camera videos from the ticked drives and folders into "
-                       "<i>Year/YYYY-MM-DD Place/YYYY-MM-DD_HH-MM-SS.jpg</i>. An event ends after a time gap "
-                       "or when you moved further than the distance below. RAW+JPEG, sidecars and Live Photos "
-                       "stay together. Movies and TV files are left for the Movies & TV tab.")
-        intro.setWordWrap(True)
-        self.find_btn = QPushButton("Find photos && videos")
-        self.find_btn.clicked.connect(self.find)
-        self.phone_btn = QPushButton("Import from phone…")
+        self.find_btn = widgets.button("Find photos && videos", "big", "scan-search")
+        self.find_btn.setAccessibleName("Find photos & videos")
+        self.find_btn.clicked.connect(lambda: self.find())
+        self.phone_btn = widgets.button("Import from phone…", "", "smartphone")
         self.phone_btn.setToolTip("Copy new photos and videos off an Android phone connected by USB, sorted into "
                                   "events.\nThe phone itself is never changed.")
         self.phone_btn.clicked.connect(self.import_phone)
         self.lib_label = QLabel()
-        choose = QPushButton("Sort into…")
+        self.lib_label.setTextFormat(Qt.RichText)
+        self.places_label = QLabel()
+        self.dest_label = QLabel()
+        self.dest_label.setTextFormat(Qt.RichText)
+        choose = widgets.button("Change…", "", "folder-open")
+        choose.setAccessibleName("Choose the folder to sort into")
         choose.clicked.connect(self.choose_library)
-        self.places_btn = QPushButton("Download place names…")
+        choose2 = widgets.button("Change…", "flat")
+        choose2.setAccessibleName("Choose the folder to sort into")
+        choose2.clicked.connect(self.choose_library)
+        self.places_btn = widgets.button("Download place names…", "", "map-pin")
         self.places_btn.clicked.connect(self.download_places)
-        self.stop_btn = QPushButton("Stop")
-        self.stop_btn.setVisible(False)
-        self.stop_btn.clicked.connect(lambda: self.control and self.control.cancel())
-        self.eta = Eta()
-        self.bar = QProgressBar()
-        self.bar.setMaximumWidth(200)
-        self.bar.setVisible(False)
-        top = QHBoxLayout()
-        for w in (self.find_btn, self.phone_btn, choose, self.lib_label, self.places_btn, self.stop_btn, self.bar):
-            top.addWidget(w)
-        top.addStretch(1)
 
         self.gap = QSlider(Qt.Horizontal)
         self.gap.setRange(1, 48)
@@ -181,32 +180,49 @@ class PhotosView(QWidget):
             s.setMaximumWidth(220)
             s.valueChanged.connect(self._sliders)
             s.sliderReleased.connect(self._save_sliders)
+        self.gap.setAccessibleName("New event after a gap of, hours")
+        self.dist.setAccessibleName("New event after a move of more than, kilometres")
         self.home_label = QLabel()
-        home_btn = QPushButton("Home area…")
+        home_btn = widgets.button("Home area…", "", "house")
         home_btn.clicked.connect(self.open_settings)
         sl = QHBoxLayout()
-        sl.addWidget(QLabel("New event after a gap of"))
+        sl.setSpacing(theme.SPACE["s"])
+        sl.addWidget(widgets.label("New event after", "muted"))
         sl.addWidget(self.gap)
         sl.addWidget(self.gap_label)
-        sl.addSpacing(16)
-        sl.addWidget(QLabel("or a move of more than"))
+        sl.addSpacing(theme.SPACE["l"])
+        sl.addWidget(widgets.label("or a move of", "muted"))
         sl.addWidget(self.dist)
         sl.addWidget(self.dist_label)
-        sl.addSpacing(16)
-        sl.addWidget(self.home_label)
-        sl.addWidget(home_btn)
-        sl.addSpacing(16)
+        sl.addSpacing(theme.SPACE["l"])
+        sl.addWidget(widgets.label("Into", "muted"))
+        sl.addWidget(self.dest_label, 1)
+        sl.addWidget(choose2)
         self.skip_dupes = QCheckBox("Leave exact copies alone")
         self.skip_dupes.setToolTip("Photos/videos that are byte-for-byte copies of one already in the library "
                                    "(or of another one being sorted) stay where they are.\n"
                                    "Takes effect the next time you click Find.")
         self.skip_dupes.setChecked(config.photo_skip_duplicates)
         self.skip_dupes.toggled.connect(self._skip_dupes_toggled)
-        sl.addWidget(self.skip_dupes)
-        sl.addStretch(1)
 
-        self.status = QLabel()
-        self.status.setWordWrap(True)
+        self.options = QWidget()
+        form = QGridLayout(self.options)
+        form.setContentsMargins(0, 0, 0, 0)
+        form.setHorizontalSpacing(theme.SPACE["m"])
+        form.setVerticalSpacing(theme.SPACE["m"])
+        form.addWidget(widgets.label(
+            "Sorted into <i>Year/YYYY-MM-DD Place/YYYY-MM-DD_HH-MM-SS.jpg</i>. RAW+JPEG, sidecars and Live Photos "
+            "stay together; movies and TV files are left for Movies & TV.", "muted", wrap=True), 0, 0, 1, 3)
+        for row, (name, value, btn) in enumerate((("Sort into", self.lib_label, choose),
+                                                  ("Home area", self.home_label, home_btn),
+                                                  ("Place names", self.places_label, self.places_btn)), 1):
+            form.addWidget(widgets.label(name, "muted"), row, 0)
+            form.addWidget(value, row, 1)
+            form.addWidget(btn, row, 2)
+        form.addWidget(self.skip_dupes, 4, 0, 1, 3)
+        form.setColumnStretch(1, 1)
+
+        self.status = widgets.label("", "muted", wrap=True)
         self.events = QTreeWidget()
         self.events.setHeaderLabels(["Event", "Files", "Days"])
         self.events.setRootIsDecorated(False)
@@ -249,11 +265,12 @@ class PhotosView(QWidget):
         split.setSizes([360, 1000])
 
         lay = QVBoxLayout(self)
-        lay.addWidget(intro)
-        lay.addLayout(top)
-        lay.addLayout(sl)
+        lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.status)
+        lay.addLayout(sl)
         lay.addWidget(split, 1)
+        self.last_report = None
+        self.last_message = ""
         self._sliders(save=False)
         self.refresh_settings()
         self._edit_buttons()
@@ -269,16 +286,21 @@ class PhotosView(QWidget):
     def refresh_settings(self) -> None:
         lib = self.library()
         if lib:
-            self.lib_label.setText(f"<b>{lib.replace(os.path.expanduser('~'), '~', 1)}</b>")
+            text = f"<b>{lib.replace(os.path.expanduser('~'), '~', 1)}</b>"
         elif self.config.photo_library_drive:
-            self.lib_label.setText(theme.span("library drive not connected", "trash"))
+            text = theme.span("library drive not connected", "trash")
         else:
-            self.lib_label.setText(theme.span("choose a library folder", "trash"))
+            text = theme.span("choose a library folder", "trash")
+        self.lib_label.setText(text)
+        self.dest_label.setText(text)
         ready = self.places.sources()
-        self.places_btn.setText("Update place names…" if ready else "Download place names…")
+        self.places_btn.setText(" Update…" if ready else " Download…")
+        self.places_btn.setAccessibleName("Update place names" if ready else "Download place names")
+        self.places_label.setText("Ready, looked up on this computer" if ready else
+                                  "Not downloaded: events are named by date only")
         h = self.config.home_area
-        self.home_label.setText(f"Home: <b>{h.get('name') or 'set'}</b> ({h.get('radius_km', 10):g} km)"
-                                if h else "Home area: not set")
+        self.home_label.setText(f"<b>{h.get('name') or 'set'}</b> ({h.get('radius_km', 10):g} km)"
+                                if h else "Not set: trips away don't join across nights")
         if self.found is not None:
             self.regroup()
 
@@ -324,17 +346,33 @@ class PhotosView(QWidget):
         """Known drives, plus the phone being imported from."""
         return self.drives_panel.drives + ([self.phone.drive] if self.phone else [])
 
+    def _say(self, text: str) -> None:
+        self.status.setText(text)
+        self.said.emit(text)
+
     def _busy(self, on: bool) -> None:
         self.find_btn.setEnabled(not on)
         self.phone_btn.setEnabled(not on)
-        self.stop_btn.setVisible(on)
-        self.bar.setVisible(on)
         self.preview.apply_btn.setEnabled(not on and bool(self.preview.model and self.preview.model.plan.active()))
+
+    def cancel(self) -> None:
+        if self.control:
+            self.control.cancel()
+
+    def _stopped(self) -> None:
+        self._busy(False)
+        self._say("Stopped. Nothing changed.")
+        self.stage.emit("choose")
+
+    def _failed(self, tb: str, back: str) -> None:
+        self._busy(False)
+        self.stage.emit(back)
+        QMessageBox.warning(self, "Error", tb[-3000:])
 
     def find(self, roots: list[str] | None = None) -> None:
         roots = roots or self.drives_panel.selected_roots()
         if not roots:
-            self.status.setText("Tick at least one drive or folder on the left first.")
+            self._say("Tick at least one drive or folder first.")
             return
         self.phone = None
         self._scan(roots)
@@ -342,7 +380,7 @@ class PhotosView(QWidget):
     def import_phone(self) -> None:
         found = phones.list_phones()
         if not found:
-            self.status.setText(
+            self._say(
                 "No phone found. Connect it with a USB cable, unlock it, and in the USB notification on the phone "
                 "choose <b>File transfer</b>. It then shows up in the Files app, and here.")
             return
@@ -354,12 +392,12 @@ class PhotosView(QWidget):
                 return
             phone = found[names.index(name)]
         if phone.locked:
-            self.status.setText(f"{phone.name} is connected but shows no storage. Unlock it and choose "
+            self._say(f"{phone.name} is connected but shows no storage. Unlock it and choose "
                                 "<b>File transfer</b> in its USB notification, then click Import from phone again.")
             return
         roots = phone.media_roots()
         if not roots:
-            self.status.setText(f"No {', '.join(phones.MEDIA_FOLDERS)} folder on {phone.name}.")
+            self._say(f"No {', '.join(phones.MEDIA_FOLDERS)} folder on {phone.name}.")
             return
         self.phone = phone
         self._scan(roots)
@@ -371,25 +409,27 @@ class PhotosView(QWidget):
         job = PhotoScanJob(roots, self.drives(), self.config, self.library(), self.control, phone=self.phone)
         job.signals.progress.connect(self._progress)
         job.signals.finished.connect(self._found)
-        job.signals.cancelled.connect(lambda: (self._busy(False), self.status.setText("Stopped. Nothing changed.")))
-        job.signals.failed.connect(lambda tb: (self._busy(False), QMessageBox.warning(self, "Error", tb[-3000:])))
+        job.signals.cancelled.connect(self._stopped)
+        job.signals.failed.connect(lambda tb: self._failed(tb, "choose"))
         self._job = job
         self._busy(True)
-        self.bar.setRange(0, 0)
+        self.stage.emit("scan")
         QThreadPool.globalInstance().start(job)
 
     def _progress(self, phase: str, done: int, total: int, path: str) -> None:
-        left = show_progress(self.bar, self.eta, phase, done, total)
-        self.status.setText(f"{phase}: {done:,}{f' of {total:,}' if total else ''}{left} · {path}")
+        self.status.setText(f"{phase}: {done:,}{f' of {total:,}' if total else ''} · {path}")
+        self.progressed.emit(phase, done, total, path)
 
     def _found(self, found) -> None:
         self._busy(False)
         if self.phone and not found.items:
-            self.status.setText(f"No photos or videos in {', '.join(phones.MEDIA_FOLDERS)} on {self.phone.name}.")
+            self._say(f"No photos or videos in {', '.join(phones.MEDIA_FOLDERS)} on {self.phone.name}.")
+            self.stage.emit("choose")
             return
         self.found = found
         self.edits = EventEdits()
         self.regroup()
+        self.stage.emit("review")
 
     def regroup(self) -> None:
         """Split into events with the current sliders and home area, and rebuild the preview."""
@@ -596,9 +636,10 @@ class PhotosView(QWidget):
         job = ApplyJob(plan, self.control)
         job.signals.progress.connect(lambda i, n, p: self._progress("Copying" if self.phone else "Sorting", i, n, p))
         job.signals.finished.connect(self._applied)
-        job.signals.failed.connect(lambda tb: (self._busy(False), QMessageBox.warning(self, "Error", tb[-3000:])))
+        job.signals.failed.connect(lambda tb: self._failed(tb, "review"))
         self._job = job
         self._busy(True)
+        self.stage.emit("apply")
         QThreadPool.globalInstance().start(job)
 
     def _applied(self, report) -> None:
@@ -621,7 +662,9 @@ class PhotosView(QWidget):
         self.map.set_events([])
         self.preview.set_plan(None)
         self.status.setText(msg)
+        self.last_report, self.last_message = report, msg
         self.applied.emit()
+        self.stage.emit("done")
 
     def closeEvent(self, event) -> None:
         self.places.close()

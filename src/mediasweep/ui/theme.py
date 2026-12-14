@@ -79,7 +79,7 @@ TYPE = {  # px, weight
     "display": (28, 600), "title": (22, 600), "heading": (16, 600), "body": (14, 400), "small": (12.5, 400),
 }
 MOTION_MS = {"page": 160, "expand": 180, "toast": 180}
-SIDEBAR_WIDTH = {"full": 216, "compact": 60}
+SIDEBAR_WIDTH = {"full": 232, "compact": 60}
 COMPACT_BELOW = 1100  # window width (px) under which the sidebar shows icons only
 UI_FONTS = ("Ubuntu Sans", "Ubuntu", "Inter")
 MONO_FONTS = ("Ubuntu Sans Mono", "Ubuntu Mono", "monospace")

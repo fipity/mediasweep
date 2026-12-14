@@ -138,9 +138,16 @@ src/mediasweep/
     home.py              HomePage: summary strip (could free / ticked / last change + Undo), DriveCard (usage bar
                          used/duplicates/free, Tidy this drive, per-tool buttons), donut + bars, empty state, drops
     settings_page.py     Settings page: Appearance (live) + the SettingsDialog embedded (Save / Revert rebuilds it)
+    wizard.py            ToolWizard: Stepper (clickable only back to Choose / to Review when results exist) +
+                         ChoosePanel (drives slot, tool options, start buttons, note) / ProgressPanel (Scan and Apply:
+                         bar, phase, ETA, current path, Pause/Cancel) / review / DonePanel (result + Undo, History,
+                         Start again). Arranges steps only; never does file work
     main_window.py       Sidebar | QStackedWidget pages (home, duplicates, movies, photos, files, history, settings;
-                         show_page, Ctrl+1-7); one DrivesPanel moved into the current tool page's slot; scan bar on
-                         Duplicates; badges every 1 s (pending_counts); stats saved after each duplicate scan
+                         show_page, Ctrl+1-7); a ToolWizard per tool (dup_wizard, movie_wizard, photo_wizard); one
+                         DrivesPanel moved into the current wizard's Choose slot; duplicate scan/trash drive dup_wizard
+                         directly (done step replaces the old popup; TrashDoneDialog is its Details…); renamer/photos
+                         report via their stage/progressed/said signals (_wire/_view_stage); badges every 1 s; stats
+                         saved after each duplicate scan
     drives_panel.py      drive list (polls /proc/self/mountinfo every 2 s), extra folders, exclusions
     dupes_view.py        ExactDupesView(kind="exact"|"similar"|"versions"): tree + preview pane; trash_requested,
                          remove_paths(). DuplicateScanJob(similar=, versions=) fills DupResult.similar/.versions;
@@ -156,11 +163,12 @@ src/mediasweep/
     move_tool.py         MoveFilesDialog (Tools menu)
     subtitles_dialog.py  SubtitlesDialog (Movies & TV "Add subtitles…" / Tools): FindJob -> PreviewTable -> EmbedJob
                          (download_for_apply then apply_plan)
-    renamer_view.py      Movies & TV tab (RenamerJob -> PreviewTable with poster thumbnails), MatchDialog
+    renamer_view.py      Movies & TV (RenamerJob -> PreviewTable with poster thumbnails), MatchDialog. .options + .find_btn
+                         go on the Choose step; the view is the Review step; signals stage/progressed/said
     settings_dialog.py   File > Settings: TMDB key (+Test), language, library folder per drive, folder names,
                          Photos tab: home area (offline place search or lat,lon) + radius, Area names tab
     area_names.py        AreaNamesEditor (list, Add/Edit/Remove) + AreaDialog (name + places via Places.search)
-    photos_view.py       Photos & Videos tab: PhotoScanJob (+ duplicate check), event list (one row per event;
+    photos_view.py       Photos & Videos (.options, .find_btn, .phone_btn on Choose; same stage/progressed/said): PhotoScanJob (+ duplicate check), event list (one row per event;
                          Rename/Merge/Split here/Reset) + Files|Map tabs, sliders re-split live, PlacesDialog, Sort
     map_view.py          QGraphicsView map: offline lat/lon grid by default; OSM tiles only after a Yes
                          (config.map_tiles_online), z/x/y only, 2 at a time, cached in cache/tiles, fetched when
@@ -216,6 +224,9 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - Ubuntu 26.04 mounts removable media under /run/media/<user>/ (not /media/<user>/);
   nothing should assume either, always use lsblk mount points.
 - Commit after each phase with tests passing; update this file's Status section.
+- Tests: never call monkeypatch.undo() or touch os.environ by hand; conftest's isolation has its own MonkeyPatch, but
+  use monkeypatch.context() for temporary patches anyway. (A test once undid the isolation and wrote to the real
+  history.db.)
 - UI colours, sizes and durations come from ui/theme.py only. Text pairs must stay >= 4.5:1 in both themes.
 - CI runs as uid 1001: tests must not assume `.Trash-1000` unless they build Trasher(uid=1000). The release
   container (ubuntu:26.04) is minimal: anything Qt needs for the offline check goes in release.yml's apt list.
@@ -297,6 +308,9 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - **Redesign phase 1 (mockup)**: theme tokens + generated stylesheet, light/dark following Ubuntu live, Lucide icons,
   new app icon, sidebar shell, Home dashboard with drive cards and charts. Tool pages keep their old insides (restyled)
   until phases 2-7. `demo/screenshots.py --set shell --themes light,dark --out DIR`. 264 tests + 6 fs.
+- **Redesign phase 2 (wizards)**: Duplicates, Movies & TV and Photos & Videos are step pages (Choose → Scan →
+  Review → Trash/Rename/Sort → Done) with a progress card (Pause/Cancel, time left) and a Done card with Undo.
+  `demo/screenshots.py --set wizard`. 269 tests + 6 fs.
 - **Phone import (0.4.0)**: Photos & Videos > Import from phone… (gvfs MTP/PTP, copy-only, earlier imports and
   library copies skipped, phone thumbnails made in the background). 252 tests + 6 fs. Not yet tried with a real
   phone.

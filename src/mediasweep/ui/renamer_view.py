@@ -8,7 +8,7 @@ from PySide6.QtCore import QSize, Qt, QThreadPool, Signal
 from PySide6.QtGui import QGuiApplication, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-    QListWidgetItem, QMessageBox, QProgressBar, QPushButton, QSpinBox, QVBoxLayout, QWidget,
+    QListWidgetItem, QMessageBox, QPushButton, QSpinBox, QVBoxLayout, QWidget,
 )
 
 from ..core import paths
@@ -17,11 +17,9 @@ from ..core.media import renamer
 from ..core.media.naming import MediaMatch, display_title
 from ..core.plan import FileMove, Plan
 from ..core.scanner import ScanControl
-from ..core.eta import Eta
-from .progress import show as show_progress
 from .preview_table import PreviewTable
 from .workers import ApplyJob, RenamerJob
-from . import theme
+from . import theme, widgets
 
 _pix_cache: dict[str, QPixmap] = {}
 
@@ -171,7 +169,13 @@ class MatchDialog(QDialog):
 
 
 class RenamerView(QWidget):
+    """Movies & TV. Its options and Find button sit on the wizard's Choose step (self.options, self.find_btn);
+    the view itself is the Review step. stage/progressed/said tell the wizard where things are."""
+
     applied = Signal()
+    stage = Signal(str)                               # scan / review / apply / done / choose
+    progressed = Signal(str, object, object, str)     # phase, done, total, current path
+    said = Signal(str)                                # a note for the Choose step
 
     def __init__(self, drives_panel, config: Config, open_settings, parent=None):
         super().__init__(parent)
@@ -180,37 +184,18 @@ class RenamerView(QWidget):
         self.open_settings = open_settings
         self.control: ScanControl | None = None
 
-        intro = QLabel("Finds movies and TV episodes in the ticked drives and folders, matches them on TMDB, "
-                       "and files them as <i>Movies/Title (Year)/Title (Year).mkv</i> and "
-                       "<i>TV Shows/Show (Year)/Season 01/Show (Year) - S01E01 - Title.mkv</i> inside each "
-                       "drive's library folder. Phone and camera videos are left for the photo sorter.")
-        intro.setWordWrap(True)
-        self.find_btn = QPushButton("Find movies && TV")
-        self.find_btn.clicked.connect(self.find)
-        settings = QPushButton("Settings…")
+        self.find_btn = widgets.button("Find movies && TV", "big", "scan-search")
+        self.find_btn.setAccessibleName("Find movies & TV")
+        self.find_btn.clicked.connect(lambda: self.find())
+        settings = widgets.button("TMDB key && library folders…", "flat", "settings")
         settings.clicked.connect(self.open_settings)
-        self.match_btn = QPushButton("Change match…")
+        self.match_btn = widgets.button("Change match…", "", "search")
+        self.match_btn.setToolTip("Pick the right movie or show for the selected row (double-click works too)")
         self.match_btn.clicked.connect(self.change_match)
-        self.subs_btn = QPushButton("Add subtitles…")
+        self.subs_btn = widgets.button("Add subtitles…", "flat", "subtitles")
         self.subs_btn.setToolTip("Embed subtitles (yours, or from OpenSubtitles.com) into movies and episodes")
         self.subs_btn.clicked.connect(self.add_subtitles)
-        self.stop_btn = QPushButton("Stop")
-        self.stop_btn.clicked.connect(lambda: self.control and self.control.cancel())
-        self.stop_btn.setVisible(False)
-        self.eta = Eta()
-        self.bar = QProgressBar()
-        self.bar.setVisible(False)
-        self.bar.setMaximumWidth(200)
-        top = QHBoxLayout()
-        top.addWidget(self.find_btn)
-        top.addWidget(self.match_btn)
-        top.addWidget(self.subs_btn)
-        top.addWidget(settings)
-        top.addWidget(self.stop_btn)
-        top.addWidget(self.bar)
-        top.addStretch(1)
-        self.status = QLabel()
-        self.status.setWordWrap(True)
+        self.status = widgets.label("", "muted", wrap=True)
         self.opt_subs = QCheckBox("Move subtitles with their videos")
         self.opt_subs.setChecked(config.move_subtitles)
         self.opt_dirs = QCheckBox("Remove folders left empty")
@@ -222,35 +207,64 @@ class RenamerView(QWidget):
                                  "Junk goes to the drive's Trash and comes back with Undo.")
         for box in (self.opt_subs, self.opt_dirs, self.opt_junk):
             box.toggled.connect(self._options_changed)
-        opts = QHBoxLayout()
-        opts.addWidget(self.opt_subs)
-        opts.addWidget(self.opt_dirs)
-        opts.addWidget(self.opt_junk)
-        opts.addStretch(1)
+        self.options = QWidget()
+        ol = QVBoxLayout(self.options)
+        ol.setContentsMargins(0, 0, 0, 0)
+        ol.addWidget(widgets.label(
+            "Movies go to <i>Movies/Title (Year)/</i>, episodes to <i>TV Shows/Show (Year)/Season 01/</i>, inside "
+            "each drive's library folder. Phone and camera videos are left for Photos & Videos.", "muted", wrap=True))
+        ol.addWidget(self.opt_subs)
+        ol.addWidget(self.opt_dirs)
+        ol.addWidget(self.opt_junk)
+        links = QHBoxLayout()
+        links.addWidget(settings)
+        links.addWidget(self.subs_btn)
+        links.addStretch(1)
+        ol.addLayout(links)
 
         self.preview = PreviewTable(details=details, apply_label="Rename && move",
                                     thumbnail=lambda m: poster_pixmap(_poster_of(m)), row_height=52)
         self.preview.apply_requested.connect(self.apply)
         self.preview.view.doubleClicked.connect(lambda *_: self.change_match())
 
+        tools = QHBoxLayout()
+        tools.addWidget(self.match_btn)
+        tools.addStretch(1)
         lay = QVBoxLayout(self)
-        lay.addWidget(intro)
-        lay.addLayout(top)
-        lay.addLayout(opts)
+        lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.status)
+        lay.addLayout(tools)
         lay.addWidget(self.preview, 1)
+        self.last_report = None
+        self.last_message = ""
+
+    def _say(self, text: str) -> None:
+        self.status.setText(text)
+        self.said.emit(text)
 
     def _busy(self, on: bool) -> None:
         self.find_btn.setEnabled(not on)
         self.match_btn.setEnabled(not on)
-        self.stop_btn.setVisible(on)
-        self.bar.setVisible(on)
         self.preview.apply_btn.setEnabled(not on and bool(self.preview.model and self.preview.model.plan.active()))
+
+    def cancel(self) -> None:
+        if self.control:
+            self.control.cancel()
+
+    def _stopped(self) -> None:
+        self._busy(False)
+        self._say("Stopped. Nothing changed.")
+        self.stage.emit("choose")
+
+    def _failed(self, tb: str, back: str) -> None:
+        self._busy(False)
+        self.stage.emit(back)
+        QMessageBox.warning(self, "Error", tb[-3000:])
 
     def find(self, roots: list[str] | None = None) -> None:
         roots = roots or self.drives_panel.selected_roots()
         if not roots:
-            self.status.setText("Tick at least one drive or folder on the left first.")
+            self._say("Tick at least one drive or folder first.")
             return
         if not self.config.tmdb_key():
             self.status.setText("Tip: add your TMDB API key in Settings so titles can be looked up.")
@@ -258,19 +272,20 @@ class RenamerView(QWidget):
         job = RenamerJob(roots, self.drives_panel.drives, self.config, self.control)
         job.signals.progress.connect(self._progress)
         job.signals.finished.connect(self._found)
-        job.signals.cancelled.connect(lambda: (self._busy(False), self.status.setText("Stopped. Nothing changed.")))
-        job.signals.failed.connect(lambda tb: (self._busy(False), QMessageBox.warning(self, "Error", tb[-3000:])))
+        job.signals.cancelled.connect(self._stopped)
+        job.signals.failed.connect(lambda tb: self._failed(tb, "choose"))
         self._job = job
         self._busy(True)
-        self.bar.setRange(0, 0)
+        self.stage.emit("scan")
         QThreadPool.globalInstance().start(job)
 
     def _progress(self, phase: str, done: int, total: int, path: str) -> None:
-        left = show_progress(self.bar, self.eta, phase, done, total)
-        self.status.setText(f"{phase}: {done:,}{f' of {total:,}' if total else ''}{left} · {path}")
+        self.status.setText(f"{phase}: {done:,}{f' of {total:,}' if total else ''} · {path}")
+        self.progressed.emit(phase, done, total, path)
 
     def _found(self, plan: Plan, found, warning: str) -> None:
         self._busy(False)
+        self.stage.emit("review")
         self.preview.set_plan(plan)
         videos = [m for m in plan.moves if "item" in m.info and not m.info.get("junk")]
         n = len(videos)
@@ -366,9 +381,10 @@ class RenamerView(QWidget):
         job = ApplyJob(plan, self.control)
         job.signals.progress.connect(lambda i, n, p: self._progress("Renaming", i, n, p))
         job.signals.finished.connect(self._applied)
-        job.signals.failed.connect(lambda tb: (self._busy(False), QMessageBox.warning(self, "Error", tb[-3000:])))
+        job.signals.failed.connect(lambda tb: self._failed(tb, "review"))
         self._job = job
         self._busy(True)
+        self.stage.emit("apply")
         QThreadPool.globalInstance().start(job)
 
     def _applied(self, report) -> None:
@@ -385,4 +401,6 @@ class RenamerView(QWidget):
                 f"{p.split('/')[-1]}: {why}" for p, why in report.failed[:5])
         self.preview.set_plan(None)
         self.status.setText(msg)
+        self.last_report, self.last_message = report, msg
         self.applied.emit()
+        self.stage.emit("done")

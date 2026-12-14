@@ -3,10 +3,10 @@ by the tool pages; the duplicate scan bar sits at the bottom of the Duplicates p
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt, QThreadPool, QTimer
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt, QThreadPool, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QCheckBox, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QProgressBar, QSplitter,
+    QAbstractItemView, QCheckBox, QGraphicsOpacityEffect, QGridLayout, QHBoxLayout, QLabel, QMainWindow, QMessageBox,
     QStackedWidget, QTabWidget, QVBoxLayout, QWidget,
 )
 
@@ -26,8 +26,11 @@ from .fmt import human_size
 from .history_view import HistoryView
 from .progress import show as show_progress
 from .sidebar import PAGES, Sidebar
-from .trash_dialog import ConfirmTrashDialog, TrashDoneDialog, plural
+from .trash_dialog import ConfirmTrashDialog, TrashDoneDialog, plural, size_or_dash
+from .wizard import APPLY, CHOOSE, DONE, REVIEW, SCAN, ToolWizard
 from .workers import DuplicateScanJob, TrashJob
+
+SCAN_HINT = "Scanning only reads your files. Nothing changes until you've reviewed what will happen and said yes."
 
 
 class MainWindow(QMainWindow):
@@ -79,25 +82,37 @@ class MainWindow(QMainWindow):
         self.photos = PhotosView(self.drives_panel, self.config, self.open_settings)
         self.photos.applied.connect(self._batch_applied)
 
-        # Scan bar (Duplicates page)
-        self.scan_btn = widgets.button("Scan for duplicates", "primary", "scan-search")
+        # Duplicates wizard: options + Scan on Choose, the three result tabs on Review
+        self.scan_btn = widgets.button("Scan for duplicates", "big", "scan-search")
         self.scan_btn.clicked.connect(lambda: self.start_scan())
-        self.pause_btn = widgets.button("Pause", "", "pause")
-        self.pause_btn.clicked.connect(self.toggle_pause)
-        self.cancel_btn = widgets.button("Cancel", "", "x")
-        self.cancel_btn.clicked.connect(self.cancel_scan)
-        self.eta = Eta()
-        self.bar = QProgressBar()
-        self.bar.setRange(0, 1)
-        self.bar.setTextVisible(False)
-        self.bar.setMaximumWidth(160)
-        self.bar.setAccessibleName("Scan progress")
-        self.status = QLabel("Ready. Tick drives or folders on the left, then scan.")
+        self.status = QLabel("Ready. Tick drives or folders, then scan.")
         self.status.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.status.setMinimumWidth(100)
         self.status.setWordWrap(True)
         theme.set_role(self.status, "muted")
+        dup_opts = QWidget()
+        ol = QVBoxLayout(dup_opts)
+        ol.setContentsMargins(0, 0, 0, 0)
+        ol.addWidget(widgets.label("Exact copies are always found (same contents, byte for byte). Also look for:",
+                                   "muted", wrap=True))
+        ol.addWidget(self.opt_similar)
+        ol.addWidget(self.opt_versions)
+        self.dup_wizard = ToolWizard(["Choose", "Scan", "Review", "Trash", "Done"], dup_opts, [self.scan_btn],
+                                     dup_tabs, SCAN_HINT, review_status=self.status)
+        self.pause_btn = self.dup_wizard.progress.pause_btn
+        self.pause_btn.clicked.connect(self.toggle_pause)
+        self.cancel_btn = self.dup_wizard.progress.cancel_btn
+        self.cancel_btn.clicked.connect(self.cancel_scan)
+        self.eta = Eta()
+        self.bar = self.dup_wizard.progress.bar
         self._set_scanning(False)
+
+        self.movie_wizard = ToolWizard(["Choose", "Find", "Review", "Rename", "Done"], self.renamer.options,
+                                       [self.renamer.find_btn], self.renamer, SCAN_HINT)
+        self.photo_wizard = ToolWizard(["Choose", "Find", "Review", "Sort", "Done"], self.photos.options,
+                                       [self.photos.find_btn, self.photos.phone_btn], self.photos, SCAN_HINT)
+        self._wire(self.renamer, self.movie_wizard)
+        self._wire(self.photos, self.photo_wizard)
 
         # Pages
         self.sidebar = Sidebar()
@@ -112,21 +127,13 @@ class MainWindow(QMainWindow):
         self._add_page("home", self.home)
         hdr = widgets.PageHeader("Duplicates", "Exact copies, similar photos and the same movie in different quality. "
                                  "What you trash goes to the drive's own Trash and can be put back.")
-        hdr.actions.addWidget(widgets.label("Also look for:", "muted"))
-        hdr.actions.addWidget(self.opt_similar)
-        hdr.actions.addWidget(self.opt_versions)
-        scan_row = QHBoxLayout()
-        scan_row.setSpacing(theme.SPACE["s"])
-        for w in (self.scan_btn, self.pause_btn, self.cancel_btn, self.bar):
-            scan_row.addWidget(w)
-        scan_row.addWidget(self.status, 1)
-        self._add_page("duplicates", self._tool_page(hdr, dup_tabs, bottom=scan_row))
+        self._add_page("duplicates", self._tool_page(hdr, self.dup_wizard))
         self._add_page("movies", self._tool_page(widgets.PageHeader(
             "Movies & TV", "Find movies and episodes, look them up on TMDB and rename them into Plex/Jellyfin "
-            "folders."), self.renamer))
+            "folders."), self.movie_wizard))
         self._add_page("photos", self._tool_page(widgets.PageHeader(
             "Photos & Videos", "Sort your own photos and videos into event folders named after where they were "
-            "taken, or import them from a phone."), self.photos))
+            "taken, or import them from a phone."), self.photo_wizard))
         self._add_page("files", self._files_page())
         self._add_page("history", self._plain_page(widgets.PageHeader(
             "History", "Every change mediasweep made. Undo a whole batch or single files; nothing is overwritten."),
@@ -176,27 +183,15 @@ class MainWindow(QMainWindow):
         lay.addWidget(body, 1)
         return page
 
-    def _tool_page(self, header: QWidget, body: QWidget, bottom=None) -> QWidget:
-        """Header on top; the shared 'drives and folders' panel on the left; the tool on the right."""
+    def _tool_page(self, header: QWidget, wizard: ToolWizard) -> QWidget:
+        """Header on top, then the tool's steps; the shared 'drives and folders' panel sits in step 1."""
         page = QWidget()
-        slot_host = QWidget()
-        slot_host.setMinimumWidth(300)
-        slot_host.setMaximumWidth(420)
-        slot = QVBoxLayout(slot_host)
-        slot.setContentsMargins(0, 0, 0, 0)
-        split = QSplitter()
-        split.addWidget(slot_host)
-        split.addWidget(body)
-        split.setStretchFactor(1, 1)
-        split.setSizes([320, 960])
         lay = QVBoxLayout(page)
         lay.setContentsMargins(theme.SPACE["xxl"], theme.SPACE["xl"], theme.SPACE["xl"], theme.SPACE["l"])
         lay.setSpacing(theme.SPACE["l"])
         lay.addWidget(header)
-        lay.addWidget(split, 1)
-        if bottom is not None:
-            lay.addLayout(bottom)
-        self.source_slots[id(page)] = slot
+        lay.addWidget(wizard, 1)
+        self.source_slots[id(page)] = wizard.slot
         return page
 
     def _files_page(self) -> QWidget:
@@ -252,6 +247,11 @@ class MainWindow(QMainWindow):
         same = self.stack.currentWidget() is page
         self.stack.setCurrentWidget(page)
         self.sidebar.select(key)
+        if not same and not self.sidebar.hasFocus() and not any(b.hasFocus() for b in self.sidebar.buttons.values()):
+            for view in page.findChildren(QAbstractItemView):  # start on the page's first visible list
+                if view.isVisibleTo(page):
+                    view.setFocus(Qt.OtherFocusReason)
+                    break
         ms = theme.manager().ms("page") if animate and not same else 0
         if ms:
             effect = QGraphicsOpacityEffect(page)
@@ -290,6 +290,56 @@ class MainWindow(QMainWindow):
     def _theme_changed(self) -> None:
         if self.current_page() == "home":
             self.home.refresh()
+
+    # Wizards ----------------------------------------------------------------------
+
+    def _wire(self, view, wiz: ToolWizard) -> None:
+        """Movies & TV and Photos & Videos tell their wizard which step they are on."""
+        view.said.connect(wiz.choose.say)
+        view.progressed.connect(lambda phase, done, total, path: wiz.progress.report(
+            phase, done, total, f"{done:,} of {total:,}" if total else f"{done:,}", path))
+        view.stage.connect(lambda step: self._view_stage(view, wiz, step))
+        wiz.progress.cancel_btn.clicked.connect(view.cancel)
+
+    def _view_stage(self, view, wiz: ToolWizard, step: str) -> None:
+        phone = getattr(view, "phone", None)
+        if step == "scan":
+            title = (f"Reading {phone.name}" if phone else "Looking for photos & videos") \
+                if view is self.photos else "Looking for movies & TV"
+            wiz.progress.start(title, "smartphone" if phone else "scan-search",
+                               safe="Nothing on your drives changes while this runs." if not phone
+                               else "Nothing on the phone is changed.")
+            wiz.go(SCAN)
+        elif step == "review":
+            wiz.has_results = True
+            wiz.go(REVIEW)
+        elif step == "choose":
+            wiz.go(CHOOSE)
+        elif step == "apply":
+            if view is self.photos:
+                title, icon_name = ("Copying from the phone", "smartphone") if phone else ("Sorting", "folder-tree")
+            else:
+                title, icon_name = "Renaming & moving", "clapperboard"
+            wiz.progress.start(title, icon_name, safe="Every step is written to History first, so it can be undone.")
+            wiz.go(APPLY)
+        elif step == "done":
+            report, msg = view.last_report, view.last_message
+            head, _, rest = msg.partition(". ")
+            wiz.has_results = False
+            wiz.done.show_result(head.rstrip("."), rest, [
+                ("Undo", "", "undo-2", lambda: self._undo_from(wiz, report.batch_id)),
+                ("See in History", "flat", "history", lambda: self.show_page("history")),
+                ("Start again", "primary", "", lambda: wiz.go(CHOOSE)),
+            ], ok=not report.failed)
+            wiz.go(DONE)
+
+    def _undo_from(self, wiz: ToolWizard, batch_id: int) -> None:
+        if QMessageBox.question(self, "Undo", "Put everything from this change back where it was?",
+                                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
+        self.undo_batch(batch_id)
+        wiz.go(CHOOSE)
+        wiz.choose.say("Undone. Everything from that change is back where it was; History has the details.")
 
     # Home actions ---------------------------------------------------------------
 
@@ -332,7 +382,6 @@ class MainWindow(QMainWindow):
         self.cancel_btn.setEnabled(on)
         self.pause_btn.setText("Pause")
         self.bar.setRange(0, 0 if on else 1)
-        self.bar.setVisible(on)
         self.eta.reset()
 
     def start_scan(self, roots: list[str] | None = None) -> None:
@@ -341,6 +390,8 @@ class MainWindow(QMainWindow):
         roots = roots or self.drives_panel.selected_roots()
         if not roots:
             self.status.setText("Tick at least one drive or folder to scan.")
+            self.dup_wizard.go(CHOOSE)
+            self.dup_wizard.choose.say("Tick at least one drive or folder to scan.")
             return
         drives = self.drives_panel.drives
         self.scanned_drives = {d.uuid for d in drives if any(
@@ -357,6 +408,9 @@ class MainWindow(QMainWindow):
         self.job.signals.failed.connect(self._on_failed)
         self._set_scanning(True)
         self.status.setText("Starting…")
+        self.dup_wizard.progress.start("Looking for duplicates", "scan-search", can_pause=True,
+                                       safe="Scanning only reads your files.")
+        self.dup_wizard.go(SCAN)
         self.pool.start(self.job)
 
     def toggle_pause(self) -> None:
@@ -365,11 +419,11 @@ class MainWindow(QMainWindow):
         if self.control.paused:
             self.control.resume()
             self.eta.resume()
-            self.pause_btn.setText("Pause")
+            self.dup_wizard.progress.paused(False)
         else:
             self.control.pause()
             self.eta.pause()
-            self.pause_btn.setText("Resume")
+            self.dup_wizard.progress.paused(True)
             self.status.setText(getattr(self, "_plain_status", self.status.text()) + "  — paused")
 
     def cancel_scan(self) -> None:
@@ -391,6 +445,7 @@ class MainWindow(QMainWindow):
             what = f"{files:,}"
         self._plain_status = f"{phase}: {what} · {current}"
         self.status.setText(f"{phase}: {what}{left} · {current}")
+        self.dup_wizard.progress.show_text(phase, what, left, current)
 
     def _on_finished(self, scan_res, dup_res) -> None:
         self._set_scanning(False)
@@ -420,13 +475,20 @@ class MainWindow(QMainWindow):
             msg += f" Unplugged during scan: {names} (results marked out of date)."
         self.status.setText(msg)
         self.status.setToolTip("\n".join(f"{p}: {e}" for p, e in dup_res.errors[:50]))
+        self.dup_wizard.has_results = True
+        self.dup_wizard.go(REVIEW)
 
     def _on_cancelled(self) -> None:
         self._set_scanning(False)
         self.status.setText("Scan cancelled. Nothing was changed.")
+        self.dup_wizard.go(CHOOSE)
+        self.dup_wizard.choose.say("Scan cancelled. Nothing was changed.")
 
     def _on_failed(self, tb: str) -> None:
         self._set_scanning(False)
+        w = self.dup_wizard
+        if w.step in (SCAN, APPLY):
+            w.go(REVIEW if w.step == APPLY else CHOOSE)
         self.status.setText("Something went wrong. Anything that was changed is listed in History.")
         self.history_view.reload()
         QMessageBox.warning(self, "Unexpected error", tb[-3000:])
@@ -479,15 +541,21 @@ class MainWindow(QMainWindow):
         self.control = ScanControl()
         what = {"exact": "duplicate", "similar": "similar photo", "versions": "lower-quality video"}[view.kind]
         job = TrashJob(plan, view.selected, drives, r.stale_drives, self.control, what)
-        job.signals.progress.connect(
-            lambda d, t, p: self.status.setText(f"Moving to Trash: {d:,} of {t:,}"
-                                                f"{show_progress(self.bar, self.eta, 'trash', d, t)} · {p}"))
+        job.signals.progress.connect(self._trash_progress)
         job.signals.finished.connect(self._on_trash_finished)
         job.signals.failed.connect(self._on_failed)
         self._trash_job = job
         self._set_scanning(True)
         view.trash_btn.setEnabled(False)
+        self.dup_wizard.progress.start("Moving to the Trash", "trash-2", safe=(
+            "Each file and the copy you keep are checked again just before it moves. Nothing is deleted."))
+        self.dup_wizard.go(APPLY)
         self.pool.start(job)
+
+    def _trash_progress(self, done: int, total: int, path: str) -> None:
+        left = show_progress(self.bar, self.eta, "trash", done, total)
+        self.status.setText(f"Moving to Trash: {done:,} of {total:,}{left} · {path}")
+        self.dup_wizard.progress.show_text("Moving to the Trash", f"{done:,} of {total:,} files", left, path)
 
     def _on_trash_finished(self, report) -> None:
         self._set_scanning(False)
@@ -501,9 +569,52 @@ class MainWindow(QMainWindow):
         if report.skipped:
             msg += f" {len(report.skipped)} left alone; see History."
         self.status.setText(msg + " Undo any time from History.")
-        if report.trashed or report.skipped:
-            self._done_dialog = TrashDoneDialog(report, self)
-            self._done_dialog.open()
+        self._trash_done(report)
+
+    def _trash_done(self, report) -> None:
+        """Step 5 of Duplicates: what moved, the space each drive gets back once its Trash is emptied, Undo."""
+        w = self.dup_wizard
+        left = sum(len(v.result.groups) for v in self.dup_views if v.result is not None)
+        n = report.trashed
+        title = ("Stopped part-way. " if report.cancelled else "") + f"Moved {plural(n, 'file')} to the Trash"
+        body = (f"<b>{human_size(report.freed)}</b> comes back once you empty the Trash. Until then everything can "
+                "be put back; mediasweep never empties the Trash for you.")
+        extra: list[QWidget] = []
+        rows = sorted(report.space.values(), key=lambda s: s.name.lower())
+        if rows:
+            grid_host = QWidget()
+            grid = QGridLayout(grid_host)
+            grid.setContentsMargins(0, theme.SPACE["s"], 0, 0)
+            grid.setHorizontalSpacing(theme.SPACE["l"])
+            for col, head in enumerate(("Drive", "Moved", "Free now", "Free once emptied")):
+                grid.addWidget(widgets.label(head, "small"), 0, col)
+            for r, sp in enumerate(rows, 1):
+                grid.addWidget(widgets.label(sp.name, ""), r, 0)
+                grid.addWidget(widgets.label(f"{plural(sp.files, 'file')}, {human_size(sp.freed)}", ""), r, 1)
+                grid.addWidget(widgets.label(size_or_dash(sp.free_now), "muted"), r, 2)
+                grid.addWidget(widgets.label(size_or_dash(sp.free_after_empty), "keep"), r, 3)
+            grid.setColumnStretch(4, 1)
+            extra.append(grid_host)
+        if report.skipped:
+            extra.append(widgets.label(f"{plural(len(report.skipped), 'file')} left alone, for safety. "
+                                       "Details lists them and why.", "review", wrap=True))
+        actions = [("Undo", "", "undo-2", lambda: self._undo_from(w, report.batch_id)),
+                   ("Open Trash", "", "trash-2", lambda: QDesktopServices.openUrl(QUrl("trash:///")))]
+        if report.skipped:
+            actions.append(("Details…", "flat", "", lambda: self._trash_details(report)))
+        actions.append(("See in History", "flat", "history", lambda: self.show_page("history")))
+        if left:
+            actions.append((f"Review the rest ({left})", "primary", "", lambda: w.go(REVIEW)))
+        else:
+            actions.append(("Scan again", "primary", "scan-search", lambda: w.go(CHOOSE)))
+        w.has_results = bool(left)
+        self.update_badges()
+        w.done.show_result(title, body, actions, ok=not report.skipped, extra=extra)
+        w.go(DONE)
+
+    def _trash_details(self, report) -> None:
+        self._done_dialog = TrashDoneDialog(report, self)
+        self._done_dialog.open()
 
     def _move_tool(self) -> None:
         from .move_tool import MoveFilesDialog

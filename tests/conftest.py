@@ -11,8 +11,15 @@ FIXTURES = Path(__file__).parent / "fixtures"
 
 
 @pytest.fixture(autouse=True)
-def isolated_dirs(tmp_path, monkeypatch):
-    """Never touch the real ~/.config, ~/.cache or ~/.local/share in tests."""
+def isolated_dirs(tmp_path):
+    """Never touch the real ~/.config, ~/.cache or ~/.local/share in tests (nor the real TMDB/OpenSubtitles).
+    Uses its own MonkeyPatch, so a test calling monkeypatch.undo() can't switch the isolation off."""
+    monkeypatch = pytest.MonkeyPatch()
+    yield _isolate(tmp_path, monkeypatch)
+    monkeypatch.undo()
+
+
+def _isolate(tmp_path, monkeypatch):
     for name in ("CONFIG", "CACHE", "DATA"):
         d = tmp_path / f"_ms_{name.lower()}"
         monkeypatch.setenv(f"MEDIASWEEP_{name}_DIR", str(d))

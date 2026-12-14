@@ -44,7 +44,7 @@ from mediasweep.core.media import tmdb  # noqa: E402
 from mediasweep.ui import drives_panel  # noqa: E402
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--set", choices=["readme", "shell"], default="readme")
+ap.add_argument("--set", choices=["readme", "shell", "wizard"], default="readme")
 ap.add_argument("--themes", default="light")
 ap.add_argument("--out", default=str(OUT))
 args = ap.parse_args()
@@ -70,13 +70,13 @@ DISK = DemoDrive(uuid="DEMO-0001", label="Demo disk", fstype="ext4", mountpoint=
                  device="/dev/demo", removable=False)
 USB = DemoDrive(uuid="DEMO-USB", label="Travel stick", fstype="exfat", mountpoint=str(usb), size=64 * 10**9,
                 device="/dev/demo-usb", removable=True)
-drives_panel.list_drives = lambda: [DISK, USB] if args.set == "shell" else [DISK]
+drives_panel.list_drives = lambda: [DISK, USB] if args.set != "readme" else [DISK]
 fake = FakeTMDB(good_key="demo-key")
 tmdb.client_for = lambda cfg: tmdb.TMDB(cfg.tmdb_key(), cfg.metadata_language, transport=fake.transport(),
                                         min_interval=0)
 
 cfg = Config()
-cfg.scan_roots = [f"drive:{DISK.uuid}"] + ([f"drive:{USB.uuid}"] if args.set == "shell" else [])
+cfg.scan_roots = [f"drive:{DISK.uuid}"] + ([f"drive:{USB.uuid}"] if args.set != "readme" else [])
 cfg.ui_theme = THEMES[0]
 cfg.tmdb_api_key = "demo-key"
 cfg.library_roots = {DISK.uuid: "Media"}
@@ -118,7 +118,7 @@ def shots(name: str) -> None:
         theme.manager().set_mode(t)
         if w.current_page() == "home":
             w.home.refresh()
-        shot(f"{name}-{t}.png" if len(THEMES) > 1 or args.set == "shell" else f"{name}.png")
+        shot(f"{name}-{t}.png" if len(THEMES) > 1 or args.set != "readme" else f"{name}.png")
     theme.manager().set_mode(THEMES[0])
 
 
@@ -142,6 +142,43 @@ if args.set == "shell":
     w.resize(1024, 760)
     w.show_page("home", animate=False)
     shots("home-narrow")
+    w.close()
+    shutil.rmtree(tmp, ignore_errors=True)
+    sys.exit(0)
+if args.set == "wizard":   # the steps of a tool: Choose, Scan (frozen mid-way), Review, Done
+    from mediasweep.ui.wizard import SCAN  # noqa: E402
+
+    w.show_page("duplicates", animate=False)
+    shots("dup-1-choose")
+    dw = w.dup_wizard
+    dw.progress.start("Looking for duplicates", "scan-search", can_pause=True, safe="Scanning only reads your files.")
+    dw.progress.bar.setRange(0, 1000)
+    dw.progress.bar.setValue(420)
+    dw.progress.show_text("Comparing contents", "2.1 GB of 5.0 GB read", " · about 3 min left · done around 14:32",
+                          str(DISK.mountpoint) + "/Videos/Holiday 2025/GOPR0412.MP4")
+    dw.go(SCAN, animate=False)
+    shots("dup-2-scan")
+    w.start_scan()
+    settle(lambda: w.scan_btn.isEnabled())
+    w.exact.apply_rule()
+    shots("dup-3-review")
+    from mediasweep.ui import main_window as mw  # noqa: E402
+
+    w.show_page("movies", animate=False)
+    shots("movies-1-choose")
+    w.renamer.find()
+    settle(lambda: w.renamer.preview.model is not None and w.renamer.find_btn.isEnabled())
+    shots("movies-3-review")
+    w.show_page("photos", animate=False)
+    shots("photos-1-choose")
+    w.photos.find()
+    settle(lambda: w.photos.preview.model is not None and w.photos.find_btn.isEnabled())
+    shots("photos-3-review")
+    w.show_page("duplicates", animate=False)   # trash last, so the other tools still see the demo files
+    mw.ConfirmTrashDialog.exec = lambda self: mw.ConfirmTrashDialog.Accepted   # demo files in the temp folder only
+    w.trash_selected(w.exact)
+    settle(lambda: w.scan_btn.isEnabled() and w.dup_wizard.step == 4)
+    shots("dup-5-done")
     w.close()
     shutil.rmtree(tmp, ignore_errors=True)
     sys.exit(0)

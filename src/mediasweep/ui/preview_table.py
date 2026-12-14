@@ -182,6 +182,7 @@ class PreviewTable(QWidget):
         top.addWidget(tick_none)
 
         self.apply_btn = QPushButton(apply_label)
+        theme.set_kind(self.apply_btn, "primary")
         self.apply_btn.clicked.connect(lambda: self.model and self.apply_requested.emit(self.model.plan))
         note = QLabel(f"Nothing changes until you click {apply_label.replace('&&', '&')}. "
                       "Every batch can be undone from History.")
