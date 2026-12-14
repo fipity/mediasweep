@@ -323,6 +323,7 @@ QLabel[role="stat"] {{ font-size: 24px; font-weight: 600; }}
 /* surfaces */
 QWidget[surface="sidebar"] {{ background: {c.sidebar}; border-right: 1px solid {c.border}; }}
 QWidget[surface="page"] {{ background: {c.window}; }}
+QLabel[surface="well"] {{ background: {c.sidebar}; border-radius: {r['small']}px; }}
 QFrame[surface="strip"] {{ background: {c.card}; border: 1px solid {c.border}; border-radius: {r['card']}px; }}
 
 /* buttons */
@@ -344,6 +345,7 @@ QPushButton[kind="primary"]:disabled {{ background: {c.border}; border-color: {c
 QPushButton[kind="danger"] {{ color: {c.trash}; border-color: {c.trash}; font-weight: 600; }}
 QPushButton[kind="flat"], QToolButton[kind="flat"] {{ background: transparent; border: 1px solid transparent; }}
 QPushButton[kind="flat"]:hover, QToolButton[kind="flat"]:hover {{ background: {c.card_hover}; }}
+QToolButton[kind="flat"]:checked {{ background: {mix(c.accent, c.window, BADGE_TINT * 1.6)}; border: 1px solid {c.border}; }}
 QPushButton[kind="flat"]:focus, QToolButton[kind="flat"]:focus {{ border: 2px solid {c.accent}; }}
 QPushButton[kind="big"] {{ background: {c.accent}; color: {c.on_accent}; border: 1px solid {c.accent};
                           font-weight: 600; font-size: 15px; padding: 10px 18px; }}

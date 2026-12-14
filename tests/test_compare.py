@@ -87,7 +87,7 @@ def test_compare_ticks_follow_the_guard(qtbot, tmp_path):
     assert len(view.selected) == 2
     dlg.accept()
     view._rebuild()
-    assert "2 ticked" in view.summary.text()
+    assert "2</b> files marked Trash" in view.ticked.text()
 
 
 def test_unplugged_drive_photo_cannot_be_kept(qtbot, tmp_path):

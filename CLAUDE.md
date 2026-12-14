@@ -152,6 +152,11 @@ src/mediasweep/
     dupes_view.py        ExactDupesView(kind="exact"|"similar"|"versions"): tree + preview pane; trash_requested,
                          remove_paths(). DuplicateScanJob(similar=, versions=) fills DupResult.similar/.versions;
                          extra copies of exact dupes are excluded from both
+                         Cards (default) or List: both show the same marks; set_ticked(path, on) is the one place a
+                         mark changes (can_select guard) for cards, list ticks and keyboard; filter hides groups in both
+    dupe_cards.py        GroupCards: painted, virtualised group cards (thumbnail, name/folder/drive, size/date/details,
+                         Keep/Trash badge, "Best quality" for similar/versions, ⚠ note line); click badge toggles,
+                         arrows move, K keeps, Delete/T marks Trash, Enter/double-click = Compare; accessible description
     compare_dialog.py    CompareDialog(view, group index): Panel per file (SyncView: zoom relative to fit + centre as
                          fraction, so different resolutions stay framed alike; peers follow via moved signal),
                          Sharpest (Laplacian variance) / Most pixels badges, Move to Trash / Keep only this one
@@ -311,6 +316,8 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - **Redesign phase 2 (wizards)**: Duplicates, Movies & TV and Photos & Videos are step pages (Choose → Scan →
   Review → Trash/Rename/Sort → Done) with a progress card (Pause/Cancel, time left) and a Done card with Undo.
   `demo/screenshots.py --set wizard`. 269 tests + 6 fs.
+- **Redesign phase 3 (duplicate cards)**: Duplicates review shows each group as a card with Keep/Trash badges
+  (struck-through names for Trash), a List view with the old columns, name filter, keyboard marking. 274 tests + 6 fs.
 - **Phone import (0.4.0)**: Photos & Videos > Import from phone… (gvfs MTP/PTP, copy-only, earlier imports and
   library copies skipped, phone thumbnails made in the background). 252 tests + 6 fs. Not yet tried with a real
   phone.
