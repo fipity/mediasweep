@@ -157,7 +157,7 @@ def test_find_plan_and_embed_then_undo(tmp_path, fake):
     assert embed.subtitle_langs(embed.streams(rows["Old.Fake.Movie.1987.avi"].dst)) == {"en"}   # ...an .mkv now
     assert os.path.exists(root / "Movies/Mine (2010)/Mine (2010).en.srt")     # your own .srt stays
     assert not any(n.startswith(PARTIAL_PREFIX) for _, _, fs in os.walk(root) for n in fs)
-    assert len(os.listdir(root / ".Trash-1000" / "files")) == 4               # originals kept in the drive's Trash
+    assert len(os.listdir(root / f".Trash-{os.getuid()}" / "files")) == 4               # originals kept in the drive's Trash
 
     undo = undo_batch(h, rep.batch_id, [d], trasher)
     assert undo.undone == 4 and not undo.problems
