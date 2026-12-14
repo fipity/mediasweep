@@ -110,6 +110,10 @@ src/mediasweep/
     dupes_view.py        ExactDupesView(kind="exact"|"similar"|"versions"): tree + preview pane; trash_requested,
                          remove_paths(). DuplicateScanJob(similar=, versions=) fills DupResult.similar/.versions;
                          extra copies of exact dupes are excluded from both
+    compare_dialog.py    CompareDialog(view, group index): Panel per file (SyncView: zoom relative to fit + centre as
+                         fraction, so different resolutions stay framed alike; peers follow via moved signal),
+                         Sharpest (Laplacian variance) / Most pixels badges, Move to Trash / Keep only this one
+                         through rules.can_select, Prev/Next groups. Opened by Compare… / double-click
     trash_dialog.py      ConfirmTrashDialog (per-drive counts/space/destination, file list; Cancel is default)
     history_view.py      History tab: batches, ops, Undo whole batch / selected (executor.undo_batch), open log
     preview_table.py     PreviewTable (shared by every tool): model over Plan, tick/untick, filter, problems,
@@ -225,3 +229,4 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
   for version quality, subtitles trashed/restored with a lower-quality movie. 196 tests + 6 fs.
 - **Add subtitles (0.2.0)**: OpenSubtitles.com + own sidecars embedded into the video (remux op, undoable),
   Settings > Subtitles (key, login, languages, SDH). 209 tests + 6 fs.
+- **Side-by-side compare (0.3.0)**: Duplicates > Compare… for exact and similar groups. 214 tests + 6 fs.

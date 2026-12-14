@@ -83,6 +83,13 @@ All screenshots use the made-up demo folder (see *Try it with demo files*).
   must match. Shows each photo's size in pixels; *Keep the best quality* keeps
   the largest. Nothing is ticked until you ask, and these aren't identical
   copies, so look first.
+- **Compare…** (or double-click a photo) shows a group's photos side by side.
+  The mouse wheel zooms and dragging moves, and every photo follows, so the same
+  spot (eyes, focus, noise) is shown in each, even when their sizes differ.
+  *Fit* and *100%* reset the view. Each photo shows its size in pixels, file
+  size, date and drive, with *Sharpest* and *Most pixels* badges. Tick *Move to
+  Trash* or click *Keep only this one*; the last-copy guard still applies.
+  *Next ›* (or the arrow keys) goes through the groups. Works on exact duplicates too.
 - **Same movie, different quality** (tick *movie versions*): e.g. a 720p WEB
   copy next to a 2160p Blu-ray, or an episode twice. Grouped by what the names
   say (title + year, or show + season + episode). Quality comes from the name
@@ -92,7 +99,7 @@ All screenshots use the made-up demo folder (see *Try it with demo files*).
   version's quality is unknown. Hard links (as made by download managers) and
   multi-part movies (CD1/CD2) are never treated as versions; extras folders are
   skipped.
-- Both use the same Trash, last-copy guard, History and Undo as exact duplicates.
+- Both (and the compare window) use the same Trash, last-copy guard, History and Undo as exact duplicates.
 
 ### Preview, apply and undo (shared by every tool)
 
@@ -205,8 +212,8 @@ All screenshots use the made-up demo folder (see *Try it with demo files*).
 ## Install (Ubuntu .deb)
 
 ```bash
-packaging/build-deb.sh            # makes dist/mediasweep_0.2.0_amd64.deb (needs internet for PyPI)
-sudo apt install ./dist/mediasweep_0.2.0_amd64.deb
+packaging/build-deb.sh            # makes dist/mediasweep_0.3.0_amd64.deb (needs internet for PyPI)
+sudo apt install ./dist/mediasweep_0.3.0_amd64.deb
 ```
 
 The package installs to `/opt/mediasweep` with its own Python environment

@@ -156,6 +156,11 @@ class ExactDupesView(QWidget):
         apply_btn.clicked.connect(self.apply_rule)
         clear_btn = QPushButton("Clear ticks")
         clear_btn.clicked.connect(self.clear_selection)
+        self.compare_btn = QPushButton("Compare…")
+        self.compare_btn.setToolTip("See the selected group's photos side by side, zoomed together "
+                                    "(or double-click a photo)")
+        self.compare_btn.clicked.connect(self.compare)
+        self.compare_btn.setVisible(kind != "versions")
 
         top = QHBoxLayout()
         top.addWidget(self.summary, 1)
@@ -163,6 +168,7 @@ class ExactDupesView(QWidget):
         top.addWidget(self.rule_drive)
         top.addWidget(apply_btn)
         top.addWidget(clear_btn)
+        top.addWidget(self.compare_btn)
 
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels(["Name", "Folder", "Drive", "Size", "Modified"] if kind == "exact" else
@@ -173,6 +179,8 @@ class ExactDupesView(QWidget):
         self.tree.setTextElideMode(Qt.ElideMiddle)
         self.tree.itemChanged.connect(self._on_item_changed)
         self.tree.currentItemChanged.connect(self._on_current)
+        if kind != "versions":
+            self.tree.itemDoubleClicked.connect(lambda *_: self.compare())
 
         self.preview = PreviewPane()
         split = QSplitter()
@@ -324,6 +332,25 @@ class ExactDupesView(QWidget):
         left = sum(1 for g in self.result.groups if not g.auto_ok)
         self.notice.setText(f"{left} group{'s' if left != 1 else ''} marked ⚠ left for you to decide." if left else "")
         self._rebuild()
+
+    def current_group_index(self) -> int:
+        it = self.tree.currentItem()
+        if it is None:
+            return 0
+        top = it.parent() or it
+        return max(0, self.tree.indexOfTopLevelItem(top))
+
+    def compare(self) -> None:
+        if not self.result or not self.result.groups:
+            self.notice.setText("Scan first, then pick a group to compare.")
+            return
+        from .compare_dialog import CompareDialog
+
+        dlg = CompareDialog(self, self.current_group_index())
+        dlg.exec()
+        self._rebuild()
+        if 0 <= dlg.index < self.tree.topLevelItemCount():
+            self.tree.setCurrentItem(self.tree.topLevelItem(dlg.index))
 
     def clear_selection(self) -> None:
         self.selected = set()
