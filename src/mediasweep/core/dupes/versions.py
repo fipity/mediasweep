@@ -136,7 +136,7 @@ def find_versions(entries: list[FileEntry], drives: list[Drive], exclude: set[st
     result = DupResult(kind="versions")
     videos = [f for f in collapse_hardlinks([e for e in entries if e.path not in exclude and is_video(e.path)])
               if not ({p.casefold() for p in f.entry.relpath.split("/")[:-1]} & EXTRAS_DIRS)]
-    prog = Progress(phase="Matching movie versions")
+    prog = Progress(phase="Matching movie versions", total=len(videos))
     buckets: dict[tuple, list[tuple[DupFile, str, int | None]]] = defaultdict(list)
     for n, f in enumerate(videos):
         control.checkpoint()
@@ -145,7 +145,7 @@ def find_versions(entries: list[FileEntry], drives: list[Drive], exclude: set[st
             key, title, year = k
             buckets[key].append((f, title, year))
         if progress and n % 50 == 0:
-            prog.files, prog.current = n, f.path
+            prog.files, prog.current, prog.done = n, f.path, n
             progress(prog)
 
     groups: list[list[tuple[DupFile, str, int | None]]] = []

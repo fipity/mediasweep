@@ -14,6 +14,8 @@ from ..core.drives import Drive
 from ..core.movetool import build_move_plan
 from ..core.plan import Plan, UnknownDrive
 from ..core.scanner import ScanControl
+from ..core.eta import Eta
+from .progress import show as show_progress
 from .preview_table import PreviewTable
 from .workers import ApplyJob
 
@@ -58,6 +60,7 @@ class MoveFilesDialog(QDialog):
 
         self.preview = PreviewTable(apply_label="Apply")
         self.preview.apply_requested.connect(self.apply)
+        self.eta = Eta()
         self.bar = QProgressBar()
         self.bar.setVisible(False)
         self.status = QLabel()
@@ -111,8 +114,8 @@ class MoveFilesDialog(QDialog):
         QThreadPool.globalInstance().start(job)
 
     def _progress(self, i: int, n: int, path: str) -> None:
-        self.bar.setValue(i)
-        self.status.setText(f"{i + 1} of {n}: {path}")
+        left = show_progress(self.bar, self.eta, "move", i, n)
+        self.status.setText(f"{i + 1} of {n}{left}: {path}")
 
     def _done(self, report) -> None:
         self.bar.setVisible(False)

@@ -10,6 +10,7 @@ drive UUID so the UI can label them.
 from __future__ import annotations
 
 import os
+import time
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -101,11 +102,16 @@ def find_exact_duplicates(
     control = control or ScanControl()
     drives_by_uuid = {d.uuid: d for d in drives}
     result = DupResult()
-    prog = Progress(phase="Comparing")
+    prog = Progress(phase="Quick check")
+    last_report = [0.0]
 
-    def report(path: str) -> None:
+    def report(path: str, throttle: bool = False) -> None:
         prog.current = path
         if progress:
+            now = time.monotonic()
+            if throttle and now - last_report[0] < 0.25:
+                return
+            last_report[0] = now
             progress(prog)
 
     def handle_error(f: DupFile, exc: OSError) -> None:
@@ -135,6 +141,11 @@ def find_exact_duplicates(
         try:
             if kind == "quick":
                 value = hasher_quick(e.path, e.size)
+            elif hasher_full is full_hash:  # report bytes as they're read, so big files move the estimate
+                def on_bytes(n: int, path=e.path) -> None:
+                    prog.done += n
+                    report(path, throttle=True)
+                value = hasher_full(e.path, checkpoint=control.checkpoint, on_bytes=on_bytes)
             else:
                 value = hasher_full(e.path, checkpoint=control.checkpoint)
             # Re-stat: if the file changed while we read it, don't trust (or cache) the hash.
@@ -153,32 +164,38 @@ def find_exact_duplicates(
         return value
 
     try:
+        # 2. Quick hash of every candidate first (3 x 64 KB each), so the full read's size is known.
+        prog.total = sum(len(g) for g in candidates)
+        quick_groups: list[list[DupFile]] = []
         for size_group in candidates:
-            # 2. Quick hash.
             by_quick: dict[str, list[DupFile]] = defaultdict(list)
             for f in size_group:
                 control.checkpoint()
-                report(f.path)
+                report(f.path, throttle=True)
                 q = hashed(f, "quick")
+                prog.done += 1
                 if q:
                     by_quick[q].append(f)
-            # 3. Full hash.
-            for qgroup in by_quick.values():
-                if len(qgroup) < 2:
-                    continue
-                by_full: dict[str, list[DupFile]] = defaultdict(list)
-                for f in qgroup:
-                    control.checkpoint()
-                    report(f.path)
-                    h = hashed(f, "full")
-                    if h:
-                        by_full[h].append(f)
-                        prog.files += 1
-                        prog.bytes += f.entry.size
-                for h, files in by_full.items():
-                    if len(files) > 1:
-                        files.sort(key=lambda f: f.path)
-                        result.groups.append(DupGroup(size=files[0].entry.size, full_hash=h, files=files))
+            quick_groups += [g for g in by_quick.values() if len(g) > 1]
+        # 3. Full hash of the files whose quick hashes matched.
+        prog.phase, prog.done = "Comparing contents", 0
+        prog.total = sum(f.entry.size for g in quick_groups for f in g)
+        for qgroup in quick_groups:
+            by_full: dict[str, list[DupFile]] = defaultdict(list)
+            for f in qgroup:
+                control.checkpoint()
+                report(f.path)
+                start = prog.done
+                h = hashed(f, "full")
+                prog.done = start + f.entry.size
+                if h:
+                    by_full[h].append(f)
+                    prog.files += 1
+                    prog.bytes += f.entry.size
+            for h, files in by_full.items():
+                if len(files) > 1:
+                    files.sort(key=lambda f: f.path)
+                    result.groups.append(DupGroup(size=files[0].entry.size, full_hash=h, files=files))
     except DriveGone as exc:  # pragma: no cover - hashers raise OSError, kept for safety
         result.stale_drives.add(exc.drive.uuid)
     finally:

@@ -17,6 +17,8 @@ from ..core.media import embed, opensubs, subfetch
 from ..core.plan import FileMove, Plan
 from ..core.scanner import Cancelled, ScanControl
 from .fmt import human_size
+from ..core.eta import Eta
+from .progress import show as show_progress
 from .preview_table import PreviewTable
 
 
@@ -36,7 +38,7 @@ def details(m: FileMove) -> str:
 
 
 class _Signals(QObject):
-    progress = Signal(str, int, int, str)
+    progress = Signal(str, object, object, str)   # phase, done, total, path (bytes can pass 2 GiB)
     found = Signal(object, object)        # Plan, FindStats
     applied = Signal(object, object)      # ApplyReport, notes
     failed = Signal(str)
@@ -87,6 +89,19 @@ class FindJob(QRunnable):
             self.signals.failed.emit(traceback.format_exc())
 
 
+class SizeProgress:
+    """Progress through a list of FileMoves counted in bytes (each video is rewritten, so time ~ size)."""
+
+    def __init__(self, moves):
+        self.cum = [0]
+        for m in moves:
+            self.cum.append(self.cum[-1] + max(m.size, 1))
+        self.total = self.cum[-1]
+
+    def done(self, i: int) -> int:
+        return self.cum[min(max(i, 0), len(self.cum) - 1)]
+
+
 class EmbedJob(QRunnable):
     def __init__(self, plan: Plan, config: Config, control: ScanControl):
         super().__init__()
@@ -105,8 +120,10 @@ class EmbedJob(QRunnable):
                 self.plan, client, self.control,
                 lambda d, n, p: self.signals.progress.emit("Downloading subtitles", d, n, p))
             history = History()
+            weights = SizeProgress(self.plan.active())
             report = apply_plan(self.plan, history, control=self.control,
-                                progress=lambda i, n, p: self.signals.progress.emit("Embedding", i, n, p))
+                                progress=lambda i, n, p: self.signals.progress.emit(
+                                    "Embedding", weights.done(i), weights.total, p))
             self.signals.applied.emit(report, notes)
         except Cancelled:
             self.signals.cancelled.emit()
@@ -147,6 +164,7 @@ class SubtitlesDialog(QDialog):
         self.stop_btn = QPushButton("Stop")
         self.stop_btn.clicked.connect(lambda: self.control and self.control.cancel())
         self.stop_btn.setVisible(False)
+        self.eta = Eta()
         self.bar = QProgressBar()
         self.bar.setMaximumWidth(220)
         self.bar.setVisible(False)
@@ -183,13 +201,11 @@ class SubtitlesDialog(QDialog):
         self.bar.setVisible(on)
         self.preview.apply_btn.setEnabled(not on and bool(self.preview.model and self.preview.model.plan.active()))
 
-    def _progress(self, phase: str, done: int, total: int, path: str) -> None:
-        if total:
-            self.bar.setRange(0, total)
-            self.bar.setValue(done)
-        else:
-            self.bar.setRange(0, 0)
-        self.status.setText(f"{phase}: {done:,}{f' of {total:,}' if total else ''} · {os.path.basename(path)}")
+    def _progress(self, phase: str, done, total, path: str) -> None:
+        left = show_progress(self.bar, self.eta, phase, done, total)
+        count = (f"{human_size(done)} of {human_size(total)}" if phase == "Embedding"
+                 else f"{done:,}{f' of {total:,}' if total else ''}")
+        self.status.setText(f"{phase}: {count}{left} · {os.path.basename(path)}")
 
     def _run(self, job) -> None:
         job.signals.progress.connect(self._progress)

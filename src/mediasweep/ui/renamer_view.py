@@ -17,6 +17,8 @@ from ..core.media import renamer
 from ..core.media.naming import MediaMatch, display_title
 from ..core.plan import FileMove, Plan
 from ..core.scanner import ScanControl
+from ..core.eta import Eta
+from .progress import show as show_progress
 from .preview_table import PreviewTable
 from .workers import ApplyJob, RenamerJob
 
@@ -194,6 +196,7 @@ class RenamerView(QWidget):
         self.stop_btn = QPushButton("Stop")
         self.stop_btn.clicked.connect(lambda: self.control and self.control.cancel())
         self.stop_btn.setVisible(False)
+        self.eta = Eta()
         self.bar = QProgressBar()
         self.bar.setVisible(False)
         self.bar.setMaximumWidth(200)
@@ -262,10 +265,8 @@ class RenamerView(QWidget):
         QThreadPool.globalInstance().start(job)
 
     def _progress(self, phase: str, done: int, total: int, path: str) -> None:
-        if total:
-            self.bar.setRange(0, total)
-            self.bar.setValue(done)
-        self.status.setText(f"{phase}: {done:,}{f' of {total:,}' if total else ''} · {path}")
+        left = show_progress(self.bar, self.eta, phase, done, total)
+        self.status.setText(f"{phase}: {done:,}{f' of {total:,}' if total else ''}{left} · {path}")
 
     def _found(self, plan: Plan, found, warning: str) -> None:
         self._busy(False)

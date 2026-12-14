@@ -92,6 +92,8 @@ class Progress:
     bytes: int = 0
     current: str = ""
     phase: str = "Scanning"
+    done: int = 0       # work done in this phase, in the same unit as total (files or bytes)
+    total: int = 0      # 0 = not known (e.g. while finding files): no time estimate
 
 
 @dataclass

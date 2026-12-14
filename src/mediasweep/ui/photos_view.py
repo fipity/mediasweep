@@ -22,6 +22,8 @@ from ..core.plan import FileMove, Plan
 from ..core.scanner import ScanControl
 from ..core.media import thumbs
 from .map_view import MapView
+from ..core.eta import Eta
+from .progress import show as show_progress
 from .preview_table import PreviewTable
 from .thumb_loader import loader
 from .workers import ApplyJob, PhotoScanJob, PlacesDownloadJob
@@ -72,6 +74,7 @@ class PlacesDialog(QDialog):
         credit = QLabel(pl.ATTRIBUTION)
         credit.setWordWrap(True)
         credit.setStyleSheet("color: #666")
+        self.eta = Eta()
         self.bar = QProgressBar()
         self.bar.setVisible(False)
         self.status = QLabel()
@@ -103,12 +106,10 @@ class PlacesDialog(QDialog):
         QThreadPool.globalInstance().start(job)
 
     def _progress(self, phase: str, done: int, total: int) -> None:
+        left = show_progress(self.bar, self.eta, phase, done, total)
         if total:
-            self.bar.setRange(0, 1000)
-            self.bar.setValue(int(1000 * done / total))
-            self.status.setText(f"{phase}: {done / 1e6:.1f} of {total / 1e6:.1f} MB")
+            self.status.setText(f"{phase}: {done / 1e6:.1f} of {total / 1e6:.1f} MB{left}")
         else:
-            self.bar.setRange(0, 0)
             self.status.setText(f"{phase}: {done:,}")
 
     def _done(self, result: dict) -> None:
@@ -150,6 +151,7 @@ class PhotosView(QWidget):
         self.stop_btn = QPushButton("Stop")
         self.stop_btn.setVisible(False)
         self.stop_btn.clicked.connect(lambda: self.control and self.control.cancel())
+        self.eta = Eta()
         self.bar = QProgressBar()
         self.bar.setMaximumWidth(200)
         self.bar.setVisible(False)
@@ -332,10 +334,8 @@ class PhotosView(QWidget):
         QThreadPool.globalInstance().start(job)
 
     def _progress(self, phase: str, done: int, total: int, path: str) -> None:
-        if total:
-            self.bar.setRange(0, total)
-            self.bar.setValue(done)
-        self.status.setText(f"{phase}: {done:,}{f' of {total:,}' if total else ''} {path}")
+        left = show_progress(self.bar, self.eta, phase, done, total)
+        self.status.setText(f"{phase}: {done:,}{f' of {total:,}' if total else ''}{left} · {path}")
 
     def _found(self, found) -> None:
         self._busy(False)

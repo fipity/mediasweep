@@ -102,6 +102,10 @@ src/mediasweep/
                          mark_duplicates (exact copies of the library or earlier batch items -> blockers),
                          build_sort_plan (Year/YYYY-MM-DD Place/stamp[_NN].ext, group = event index,
                          info.folder = event folder), prepare_apply (companions follow their main file)
+    eta.py               Eta: time left from the rate over the last 20 s (smoothed rate), silent for 3 s / under 1 %,
+                         new phase resets, pause()/resume(); describe() -> "about 4 min left · done around 14:32".
+                         Progress has done/total (0 = unknown); exact search = "Quick check" (files) then
+                         "Comparing contents" (bytes, live via full_hash on_bytes). ui/progress.show(bar, eta, ...)
     history.py           history.db (batches, ops: pending->done/failed/skipped/restored, paths relative
                          to drive UUID) + plain-text logs/; write-ahead so crashes can be reconciled
   ui/                    PySide6 only
@@ -230,3 +234,4 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - **Add subtitles (0.2.0)**: OpenSubtitles.com + own sidecars embedded into the video (remux op, undoable),
   Settings > Subtitles (key, login, languages, SDH). 209 tests + 6 fs.
 - **Side-by-side compare (0.3.0)**: Duplicates > Compare… for exact and similar groups. 214 tests + 6 fs.
+- **Time left (0.3.1)**: every progress display shows an estimate and finish time. 222 tests + 6 fs.

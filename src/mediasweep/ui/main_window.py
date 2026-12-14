@@ -13,12 +13,14 @@ from ..core.config import Config
 from ..core.drives import Drive
 from ..core.dupes.rules import LastCopyError
 from ..core.dupes.trash_runner import plan_trash, recover_interrupted
+from ..core.eta import Eta
 from ..core.history import History
 from ..core.scanner import ScanControl
 from .drives_panel import DrivesPanel
 from .dupes_view import ExactDupesView
 from .fmt import human_size
 from .history_view import HistoryView
+from .progress import show as show_progress
 from .trash_dialog import ConfirmTrashDialog, plural
 from .workers import DuplicateScanJob, TrashJob
 
@@ -102,6 +104,7 @@ class MainWindow(QMainWindow):
         self.pause_btn.clicked.connect(self.toggle_pause)
         self.cancel_btn = QPushButton("Cancel")
         self.cancel_btn.clicked.connect(self.cancel_scan)
+        self.eta = Eta()
         self.bar = QProgressBar()
         self.bar.setRange(0, 1)
         self.bar.setTextVisible(False)
@@ -144,6 +147,7 @@ class MainWindow(QMainWindow):
         self.pause_btn.setText("Pause")
         self.bar.setRange(0, 0 if on else 1)
         self.bar.setVisible(on)
+        self.eta.reset()
 
     def start_scan(self) -> None:
         roots = self.drives_panel.selected_roots()
@@ -171,24 +175,33 @@ class MainWindow(QMainWindow):
             return
         if self.control.paused:
             self.control.resume()
+            self.eta.resume()
             self.pause_btn.setText("Pause")
-            self.bar.setRange(0, 0)
         else:
             self.control.pause()
+            self.eta.pause()
             self.pause_btn.setText("Resume")
-            self.bar.setRange(0, 1)
-            self.status.setText(self.status.text() + "  — paused")
+            self.status.setText(getattr(self, "_plain_status", self.status.text()) + "  — paused")
 
     def cancel_scan(self) -> None:
         if self.control:
             self.control.cancel()
             self.status.setText("Cancelling…")
 
-    def _on_progress(self, phase: str, files: int, nbytes: int, current: str) -> None:
+    def _on_progress(self, phase: str, files: int, nbytes: int, current: str, done=0, total=0) -> None:
         if self.control and self.control.paused:
             return
-        noun = {"Scanning": "files found", "Matching movie versions": "videos checked"}.get(phase, "files compared")
-        self.status.setText(f"{phase}: {files:,} {noun} · {human_size(nbytes)} · {current}")
+        left = show_progress(self.bar, self.eta, phase, done, total)
+        if phase == "Scanning":
+            what = f"{files:,} files found · {human_size(nbytes)}"
+        elif phase == "Comparing contents":
+            what = f"{human_size(done)} of {human_size(total)} read"
+        elif total:
+            what = f"{done:,} of {total:,}"
+        else:
+            what = f"{files:,}"
+        self._plain_status = f"{phase}: {what} · {current}"
+        self.status.setText(f"{phase}: {what}{left} · {current}")
 
     def _on_finished(self, scan_res, dup_res) -> None:
         self._set_scanning(False)
@@ -273,7 +286,8 @@ class MainWindow(QMainWindow):
         what = {"exact": "duplicate", "similar": "similar photo", "versions": "lower-quality video"}[view.kind]
         job = TrashJob(plan, view.selected, drives, r.stale_drives, self.control, what)
         job.signals.progress.connect(
-            lambda d, t, p: self.status.setText(f"Moving to Trash: {d:,} of {t:,} · {p}"))
+            lambda d, t, p: self.status.setText(f"Moving to Trash: {d:,} of {t:,}"
+                                                f"{show_progress(self.bar, self.eta, 'trash', d, t)} · {p}"))
         job.signals.finished.connect(self._on_trash_finished)
         job.signals.failed.connect(self._on_failed)
         self._trash_job = job

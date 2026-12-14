@@ -101,7 +101,7 @@ def find_similar(entries: list[FileEntry], drives: list[Drive], cache: HashCache
     by_uuid = {d.uuid: d for d in drives}
     photos = [f for f in collapse_hardlinks(
         [e for e in entries if os.path.splitext(e.path)[1].lower() in PHOTO_EXTS and e.path not in exclude])]
-    prog = Progress(phase="Comparing photos")
+    prog = Progress(phase="Comparing photos", total=len(photos))
     files, hashes, aspects, colours = [], [], [], []
     for n, f in enumerate(photos):
         control.checkpoint()
@@ -133,7 +133,7 @@ def find_similar(entries: list[FileEntry], drives: list[Drive], cache: HashCache
             aspects.append(w / ht)
             colours.append(np.frombuffer(colour, dtype=np.uint8))
         if progress and n % 25 == 0:
-            prog.files, prog.bytes, prog.current = n, prog.bytes + e.size, e.path
+            prog.files, prog.bytes, prog.current, prog.done = n, prog.bytes + e.size, e.path, n
             progress(prog)
     if len(files) < 2:
         return result
@@ -141,6 +141,7 @@ def find_similar(entries: list[FileEntry], drives: list[Drive], cache: HashCache
     def tick(done: int, total: int) -> None:
         if progress:
             prog.phase, prog.files, prog.current = "Grouping similar photos", done, f"{done:,} of {total:,}"
+            prog.done, prog.total = done, total
             progress(prog)
 
     pairs = similar_pairs(np.array(hashes, dtype=np.uint64), np.array(aspects), threshold, control, tick,

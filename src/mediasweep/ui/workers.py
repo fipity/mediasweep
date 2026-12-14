@@ -16,7 +16,7 @@ from ..core.scanner import Cancelled, Progress, ScanControl, scan
 
 class ScanSignals(QObject):
     # Python objects, not Qt "int": Qt ints are 32-bit and byte counts pass 2 GiB.
-    progress = Signal(str, object, object, str)  # phase, files, bytes, current path
+    progress = Signal(str, object, object, str, object, object)  # phase, files, bytes, path, done, total
     finished = Signal(object, object)      # ScanResult, DupResult
     cancelled = Signal()
     failed = Signal(str)
@@ -34,7 +34,7 @@ class DuplicateScanJob(QRunnable):
         self.signals = ScanSignals()
 
     def _progress(self, p: Progress) -> None:
-        self.signals.progress.emit(p.phase, p.files, p.bytes, p.current)
+        self.signals.progress.emit(p.phase, p.files, p.bytes, p.current, p.done, p.total)
 
     def run(self) -> None:
         cache = None

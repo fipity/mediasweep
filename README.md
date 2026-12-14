@@ -46,6 +46,13 @@ All screenshots use the made-up demo folder (see *Try it with demo files*).
 - Tick drives or folders to scan; skip folders by path or by name.
 - Background scan with live progress, **Pause** and **Cancel**. The window never
   freezes.
+- **Time left**: long steps show an estimate, e.g. *about 12 min left · done
+  around 14:32*. This covers comparing files, similar photos, renaming, sorting,
+  downloads, embedding subtitles and moving to the Trash. It follows the speed of
+  the last 20 seconds (cached files fly, a slow USB drive crawls), leaves paused
+  time out, and appears after a few seconds. Finding files has no total yet, so
+  that step shows none. The duplicate search first quick-checks every candidate
+  (with a count), then reads the matching ones in full (with a byte count).
 - Exact duplicates via size → quick hash (xxh3) → full hash (BLAKE3), including
   copies on different drives, each labelled with its drive.
 - Hard links and symlinks are never treated as duplicates; symlinks are never
@@ -212,8 +219,8 @@ All screenshots use the made-up demo folder (see *Try it with demo files*).
 ## Install (Ubuntu .deb)
 
 ```bash
-packaging/build-deb.sh            # makes dist/mediasweep_0.3.0_amd64.deb (needs internet for PyPI)
-sudo apt install ./dist/mediasweep_0.3.0_amd64.deb
+packaging/build-deb.sh            # makes dist/mediasweep_0.3.1_amd64.deb (needs internet for PyPI)
+sudo apt install ./dist/mediasweep_0.3.1_amd64.deb
 ```
 
 The package installs to `/opt/mediasweep` with its own Python environment

@@ -189,8 +189,8 @@ def test_signals_carry_sizes_over_2_gib(qtbot):
     sig = ScanSignals()
     got = []
     sig.progress.connect(lambda *a: got.append(a))
-    sig.progress.emit("Hashing", 5_000_000_000, 13_435_856_856, "x")
-    assert got == [("Hashing", 5_000_000_000, 13_435_856_856, "x")]
+    sig.progress.emit("Comparing contents", 5_000_000_000, 13_435_856_856, "x", 9_000_000_000, 13_435_856_856)
+    assert got == [("Comparing contents", 5_000_000_000, 13_435_856_856, "x", 9_000_000_000, 13_435_856_856)]
 
     view = ExactDupesView()
     qtbot.addWidget(view)
