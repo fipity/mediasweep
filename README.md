@@ -184,8 +184,8 @@ All screenshots use the made-up demo folder (see *Try it with demo files*).
 ## Install (Ubuntu .deb)
 
 ```bash
-packaging/build-deb.sh            # makes dist/mediasweep_0.1.0_amd64.deb (needs internet for PyPI)
-sudo apt install ./dist/mediasweep_0.1.0_amd64.deb
+packaging/build-deb.sh            # makes dist/mediasweep_0.1.1_amd64.deb (needs internet for PyPI)
+sudo apt install ./dist/mediasweep_0.1.1_amd64.deb
 ```
 
 The package installs to `/opt/mediasweep` with its own Python environment
