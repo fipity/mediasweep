@@ -51,10 +51,14 @@ class Config:
     move_subtitles: bool = True        # subtitles move and are renamed with their video
     remove_empty_folders: bool = True  # remove release folders left empty (undoable)
     clean_junk: bool = False           # .nfo/.txt/.url/.exe/samples in release folders -> Trash
-    # Later phases (kept here so the file format is stable)
-    similarity_threshold: int = 8
+    # Photo & video sorter
+    photo_library_drive: str = ""      # drive UUID of the photo library folder
+    photo_library_rel: str = ""        # its path relative to that drive
     event_gap_hours: float = 6.0
     event_distance_km: float = 5.0
+    home_area: dict = field(default_factory=dict)  # {"name", "lat", "lon", "radius_km"}; empty = not set
+    # Later phases (kept here so the file format is stable)
+    similarity_threshold: int = 8
 
     @classmethod
     def path(cls) -> Path:

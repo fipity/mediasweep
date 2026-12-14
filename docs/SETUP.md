@@ -11,7 +11,7 @@ Later phases add:
 | Package | Needed from | Why |
 |---|---|---|
 | `libimage-exiftool-perl` | Phase 6 | dates, GPS and camera info from photos, RAW and videos |
-| `ffmpeg` (optional) | Phase 6 | video thumbnails |
+| `ffmpeg` (optional) | Phase 6b | video thumbnails |
 
 ```bash
 sudo apt install libimage-exiftool-perl ffmpeg

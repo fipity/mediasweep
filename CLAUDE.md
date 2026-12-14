@@ -64,6 +64,16 @@ src/mediasweep/
                          library root; FileMove.blockers for tool-level problems; subtitle rows info.subtitle_of;
                          junk rows action="trash" info.release_dir; plan.cleanup_dirs), prepare_apply (drop
                          extras whose video isn't going), rebuild (keeps ticks), rematch (whole show), protected_dirs
+    photos/metadata.py   exiftool -json -n -G0 batches (read-only) + SQLite cache; meta_from_exiftool; date_from_name;
+                         choose_date (EXIF > video UTC->local > filename > mtime; last two "guessed")
+    photos/events.py     pair_files (RAW+JPEG, sidecars incl. X.CR2.xmp, Live Photo .mov / ContentIdentifier),
+                         make_item, split_events (gap OR distance from running centre; drop_jumps; home joining
+                         <= 36 h when both away and same place), km()
+    photos/places.py     offline geocoder: places.db (ABS SAL polygons in R-tree + GeoNames cities500 grid);
+                         import_abs_sal (pyshp), import_geonames, name_for, search; download() plain GET
+    photos/sorter.py     find_media (skips hidden/snap/code projects/library; videos only if camera-like),
+                         build_sort_plan (Year/YYYY-MM-DD Place/stamp[_NN].ext, group = event folder),
+                         prepare_apply (companions follow their main file)
     history.py           history.db (batches, ops: pending->done/failed/skipped/restored, paths relative
                          to drive UUID) + plain-text logs/; write-ahead so crashes can be reconciled
   ui/                    PySide6 only
@@ -76,7 +86,10 @@ src/mediasweep/
                          debounced re-validate on tick changes, apply_requested(plan); optional thumbnail hook
     move_tool.py         MoveFilesDialog (Tools menu)
     renamer_view.py      Movies & TV tab (RenamerJob -> PreviewTable with poster thumbnails), MatchDialog
-    settings_dialog.py   File > Settings: TMDB key (+Test), language, library folder per drive, folder names
+    settings_dialog.py   File > Settings: TMDB key (+Test), language, library folder per drive, folder names,
+                         Photos tab: home area (offline place search or lat,lon) + radius
+    photos_view.py       Photos & Videos tab: PhotoScanJob, event list (folders) + PreviewTable(set_group),
+                         gap/distance sliders re-split live, PlacesDialog (one-time download), Sort
     workers.py           QRunnable wrappers; signals carry results back to the UI thread
 tests/                   pytest; conftest isolates XDG dirs, provides make_drive/present/write
 ```
@@ -152,8 +165,8 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - **Phase 5 done**: subtitles follow their video, empty release folders removed (rmdir op), opt-in junk
   clean-up to Trash (only in release folders). Options on the Movies & TV tab, saved in config.
   153 tests + 6 fs.
-- **Next: Phase 6a, photo & video sorter**: dates (EXIF via exiftool -json batch, video QuickTime dates
-  UTC->local, filename patterns, mtime; "guessed" flags), RAW+JPEG / sidecar (.xmp/.aae) / Live Photo
-  pairing, events split by time gap OR GPS distance from a running centre (bad fixes ignored, no-GPS files
-  borrow the event's place), home-area rule for multi-day joins, offline geocoder (ABS SAL + GeoNames,
-  downloaded once), burst _01 suffixes, sliders for gap/distance, preview via PreviewTable grouped by event.
+- **Phase 6a done**: dates, pairing, events, home area, offline places (download on request), sliders,
+  sort plan with bursts, Photos & Videos tab. mtime-only dates never ticked. 172 tests (+1 needs exiftool)
+  + 6 fs. exiftool not yet installed on the owner's laptop (tests mock it).
+- **Next: Phase 6b**: map (own QGraphicsView OSM tiles, online tiles OFF by default + warning), rename/merge/
+  split events in the preview, run the duplicate check before sorting, video thumbnails (ffmpeg).

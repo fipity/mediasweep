@@ -178,3 +178,87 @@ class RenamerJob(QRunnable):
         finally:
             if tmdb:
                 tmdb.close()
+
+
+class PhotoScanSignals(QObject):
+    progress = Signal(str, object, object, str)  # phase, done, total, path
+    finished = Signal(object)                    # PhotoScan
+    cancelled = Signal()
+    failed = Signal(str)
+
+
+class PhotoScanJob(QRunnable):
+    """Find photos/videos and read their dates and GPS (read-only)."""
+
+    def __init__(self, roots, drives, config, library: str | None, control: ScanControl):
+        super().__init__()
+        self.setAutoDelete(True)
+        self.roots, self.drives, self.config, self.library, self.control = roots, drives, config, library, control
+        self.signals = PhotoScanSignals()
+
+    def run(self) -> None:
+        from ..core.photos.metadata import MetaReader
+        from ..core.photos.sorter import find_media
+
+        reader = MetaReader()
+        try:
+            res = find_media(
+                self.roots, self.drives, reader, self.config.excluded, self.library, self.control,
+                lambda p: self.signals.progress.emit("Looking for photos & videos", p.files, 0, p.current),
+                lambda i, n: self.signals.progress.emit("Reading dates and GPS", i, n, ""))
+            self.signals.finished.emit(res)
+        except Cancelled:
+            self.signals.cancelled.emit()
+        except Exception:
+            self.signals.failed.emit(traceback.format_exc())
+        finally:
+            reader.close()
+
+
+class PlacesDownloadSignals(QObject):
+    progress = Signal(str, object, object)  # phase, done, total
+    finished = Signal(object)               # dict of imported rows
+    cancelled = Signal()
+    failed = Signal(str)
+
+
+class PlacesDownloadJob(QRunnable):
+    """Download the place-name files once and import them. Nothing about the user is sent."""
+
+    def __init__(self, australia: bool, world: bool, control: ScanControl):
+        super().__init__()
+        self.setAutoDelete(True)
+        self.australia, self.world, self.control = australia, world, control
+        self.signals = PlacesDownloadSignals()
+
+    def run(self) -> None:
+        import os
+
+        from ..core import paths
+        from ..core.photos import places as pl
+
+        cache = paths.ensure(paths.cache_dir())
+        db = None
+        try:
+            db = pl.Places()
+            done = {}
+            for want, url, name, importer in ((self.world, pl.GEONAMES_URL, "world towns (GeoNames)",
+                                               db.import_geonames),
+                                              (self.australia, pl.ABS_SAL_URL, "Australian suburbs (ABS)",
+                                               db.import_abs_sal)):
+                if not want:
+                    continue
+                dest = os.path.join(cache, os.path.basename(url))
+                pl.download(url, dest, lambda d, t, n=name: self.signals.progress.emit(f"Downloading {n}", d, t),
+                            self.control.checkpoint)
+                done[name] = importer(dest, lambda k, n=name: self.signals.progress.emit(f"Importing {n}", k, 0),
+                                      self.control.checkpoint)
+                os.unlink(dest)  # our own downloaded copy, no longer needed
+            self.signals.finished.emit(done)
+        except Cancelled:
+            self.signals.cancelled.emit()
+        except Exception:
+            self.signals.failed.emit(traceback.format_exc())
+        finally:
+            if db:
+                db.close()

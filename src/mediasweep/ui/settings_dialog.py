@@ -78,12 +78,97 @@ class SettingsDialog(QDialog):
         tabs = QTabWidget()
         tabs.addTab(tmdb, "Movies && TV (TMDB)")
         tabs.addTab(libs, "Library folders")
+        tabs.addTab(self._photos_tab(), "Photos (home area)")
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self._save)
         buttons.rejected.connect(self.reject)
         main = QVBoxLayout(self)
         main.addWidget(tabs)
         main.addWidget(buttons)
+
+    def _photos_tab(self) -> QWidget:
+        from PySide6.QtWidgets import QDoubleSpinBox, QListWidget, QListWidgetItem
+
+        from ..core.photos.places import Places
+
+        self.home = dict(self.config.home_area)
+        w = QWidget()
+        intro = QLabel("Your home area decides how trips are grouped. Away from home, photos taken at the same "
+                       "place on consecutive days become one event (e.g. a weekend away). At home every day "
+                       "stays separate. Without a home area, nothing is joined across days.<br>"
+                       "This stays on this computer.")
+        intro.setWordWrap(True)
+        self.home_now = QLabel()
+        self.home_search = QLineEdit()
+        self.home_search.setPlaceholderText("Type your suburb or town, e.g. Cowes")
+        self.home_results = QListWidget()
+        self.home_results.setMaximumHeight(140)
+        self.home_coords = QLineEdit()
+        self.home_coords.setPlaceholderText("or latitude, longitude, e.g. -37.81, 144.96")
+        self.home_radius = QDoubleSpinBox()
+        self.home_radius.setRange(1, 200)
+        self.home_radius.setSuffix(" km")
+        self.home_radius.setValue(float(self.home.get("radius_km", 10)))
+        clear = QPushButton("Clear home area")
+        places = Places()
+        ready = places.ready
+
+        def search() -> None:
+            self.home_results.clear()
+            for label, la, lo in places.search(self.home_search.text()) if self.home_search.text().strip() else []:
+                it = QListWidgetItem(label)
+                it.setData(Qt.UserRole, (label.split(",")[0], la, lo))
+                self.home_results.addItem(it)
+
+        def picked(it) -> None:
+            name, la, lo = it.data(Qt.UserRole)
+            self.home.update(name=name, lat=la, lon=lo)
+            show()
+
+        def coords() -> None:
+            try:
+                la, lo = (float(x) for x in self.home_coords.text().replace(" ", "").split(","))
+            except ValueError:
+                return
+            if -90 <= la <= 90 and -180 <= lo <= 180:
+                self.home.update(name=f"{la:.3f}, {lo:.3f}", lat=la, lon=lo)
+                show()
+
+        def show() -> None:
+            self.home_now.setText(f"Home area: <b>{self.home['name']}</b>" if self.home.get("lat") is not None
+                                  else "Home area: <b>not set</b>")
+
+        def do_clear() -> None:
+            self.home = {}
+            show()
+
+        self.home_search.textChanged.connect(search)
+        self.home_search.setEnabled(ready)
+        if not ready:
+            self.home_search.setPlaceholderText("Download place names first (Photos & Videos tab), or enter coordinates")
+        self.home_results.itemClicked.connect(picked)
+        self.home_coords.editingFinished.connect(coords)
+        clear.clicked.connect(do_clear)
+        show()
+        f = QFormLayout()
+        f.addRow("Find:", self.home_search)
+        f.addRow("", self.home_results)
+        f.addRow("Coordinates:", self.home_coords)
+        f.addRow("Radius:", self.home_radius)
+        lay = QVBoxLayout(w)
+        lay.addWidget(intro)
+        lay.addWidget(self.home_now)
+        lay.addLayout(f)
+        lay.addWidget(clear)
+        lay.addStretch(1)
+        self._places = places
+        return w
+
+    def done(self, r) -> None:
+        if getattr(self, "_places", None):
+            self._places.close()
+            self._places = None
+        super().done(r)
 
     def _fill_table(self) -> None:
         self.table.setRowCount(len(self.drives))
@@ -161,5 +246,8 @@ class SettingsDialog(QDialog):
         self.config.library_roots = self.roots
         self.config.movies_folder = self.movies.text().strip().strip("/") or "Movies"
         self.config.tv_folder = self.tv.text().strip().strip("/") or "TV Shows"
+        if self.home.get("lat") is not None:
+            self.home["radius_km"] = self.home_radius.value()
+        self.config.home_area = self.home
         self.config.save()
         self.accept()

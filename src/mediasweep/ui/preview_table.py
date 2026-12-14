@@ -116,9 +116,12 @@ class _Filter(QSortFilterProxyModel):
         super().__init__()
         self.mode = "all"
         self.text = ""
+        self.group: str | None = None
 
     def filterAcceptsRow(self, row, parent):
         model = self.sourceModel()
+        if self.group is not None and model.plan.moves[row].group != self.group:
+            return False
         state = model.data(model.index(row, 0), Qt.UserRole)
         if self.mode == "problems" and state != "problem":
             return False
@@ -211,6 +214,16 @@ class PreviewTable(QWidget):
         for c, wdt in ((1, 360), (2, 420), (3, 260)):
             self.view.setColumnWidth(c, wdt)
         self._update_summary()
+
+    def set_group(self, group: str | None) -> None:
+        """Show only rows of one group (e.g. one event folder); None shows all."""
+        if hasattr(self.proxy, "beginFilterChange"):  # Qt 6.10+
+            self.proxy.beginFilterChange()
+            self.proxy.group = group
+            self.proxy.endFilterChange()
+        else:
+            self.proxy.group = group
+            self.proxy.invalidateFilter()
 
     def current_row(self) -> int | None:
         idx = self.view.currentIndex()

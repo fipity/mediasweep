@@ -65,7 +65,11 @@ class MainWindow(QMainWindow):
         self.renamer = RenamerView(self.drives_panel, self.config, self.open_settings)
         self.renamer.applied.connect(self.history_view.reload)
         self.tools.addTab(self.renamer, "Movies && TV")
-        self.tools.addTab(placeholder("The photo & video sorter arrives in Phase 6."), "Photos && Videos")
+        from .photos_view import PhotosView
+
+        self.photos = PhotosView(self.drives_panel, self.config, self.open_settings)
+        self.photos.applied.connect(self.history_view.reload)
+        self.tools.addTab(self.photos, "Photos && Videos")
         self.tools.addTab(self.history_view, "History")
 
         split = QSplitter()
@@ -264,6 +268,7 @@ class MainWindow(QMainWindow):
         from .settings_dialog import SettingsDialog
 
         SettingsDialog(self.config, self.drives_panel.drives, self).exec()
+        self.photos.refresh_settings()
 
     def _about(self) -> None:
         QMessageBox.about(
@@ -273,7 +278,10 @@ class MainWindow(QMainWindow):
             "<hr><b>Movie and TV information</b><br>"
             "This product uses the TMDB API but is not endorsed or certified by TMDB. "
             "Titles, episode names and posters come from "
-            "<a href='https://www.themoviedb.org/'>The Movie Database (TMDB)</a>.")
+            "<a href='https://www.themoviedb.org/'>The Movie Database (TMDB)</a>."
+            "<hr><b>Place names</b><br>Suburbs and Localities 2021 © Australian Bureau of Statistics (CC BY 4.0); "
+            "<a href='https://www.geonames.org/'>GeoNames</a> (CC BY 4.0). Looked up offline: photo locations "
+            "never leave this computer.")
 
     def closeEvent(self, event) -> None:
         if self.control:

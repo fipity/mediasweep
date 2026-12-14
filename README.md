@@ -26,7 +26,8 @@ Scans only ever read files.
 | 3 | Shared preview / apply / undo engine | ✅ done |
 | 4 | Movie & TV detection + TMDB + renaming | ✅ done |
 | 5 | Subtitles, folders, junk clean-up | ✅ done |
-| 6 | Photo & video sorter (dates, GPS + time events, offline places, map) | next |
+| 6a | Photo & video sorter: dates, pairing, events, offline places, sliders | ✅ done |
+| 6b | Photo sorter: map, edit/merge/split events, duplicate check first | next |
 | 7 | Similar photos, same movie in different quality | planned |
 | 8 | .deb packaging, screenshots, demo | planned |
 
@@ -120,6 +121,29 @@ Scans only ever read files.
 - TMDB answers and posters are cached in `~/.cache/mediasweep/`, so a second
   look-up of the same folder is instant and works offline.
 
+### Photos & videos sorter
+
+- **Find photos & videos** picks up photos, RAW files and phone/camera videos
+  from the ticked drives and folders. Movie/TV files, code projects, app data
+  and your photo library itself are left alone.
+- Files are sorted into **Sort into…** as
+  `2024/2024-01-05 Cowes/2024-01-05_10-11-12.jpg`. Photos taken in the same
+  second get `_01`, `_02`.
+- **Dates**: the camera's date (EXIF), then a video's creation date (UTC
+  converted to local time), then a date in the file name, then the file's
+  modified time. The last two are marked *guessed*; files dated only by their
+  modified time are left unticked.
+- **Events** end after a time gap (default 6 h) **or** when you moved further
+  than a distance (default 5 km) from where the event was. Both are sliders and
+  the preview updates as you move them. Obviously wrong GPS fixes are ignored;
+  photos without GPS take their event's place.
+- **Home area** (Settings): away from home, consecutive days at the same place
+  become one event (a weekend away); at home every day stays separate.
+- **Pairs stay together**: RAW+JPEG, `.xmp`/`.aae` sidecars, Live Photos.
+- **Place names are offline**: a one-time download of ABS suburbs (Australia)
+  and GeoNames towns (elsewhere). Your photos' locations never leave the
+  computer.
+
 ## Install (development)
 
 ```bash
@@ -152,5 +176,8 @@ a `.env` file for development (see `.env.example`). Never commit a real key.
 MIT. See [LICENSE](LICENSE).
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
+
+Place names: Suburbs and Localities 2021 © Australian Bureau of Statistics,
+and [GeoNames](https://www.geonames.org/), both CC BY 4.0.
 Movie and TV information and posters come from
 [The Movie Database (TMDB)](https://www.themoviedb.org/).
