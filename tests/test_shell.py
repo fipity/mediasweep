@@ -129,3 +129,31 @@ def test_appearance_setting_switches_live(win):
         assert not m.dark
     finally:
         m.set_mode("light")
+
+
+def test_tidy_walks_through_the_tools(win, qtbot, tmp_path):
+    write(tmp_path / "disk" / "a.jpg", DATA)
+    write(tmp_path / "disk" / "copy" / "a.jpg", DATA)
+    win.home.cards[0].tidy_btn.click()
+    assert win.current_page() == "duplicates"
+    bar = win.tidy_bars[0]
+    assert bar.isVisibleTo(win) and "step 1 of 3" in bar.text.text()
+    assert bar.next_btn.text().strip().replace("&&", "&") == "Next: Movies & TV"
+    qtbot.waitUntil(lambda: win.scan_btn.isEnabled(), timeout=10000)
+    bar.next_btn.click()
+    assert win.current_page() == "movies" and win.tidy["step"] == 1
+    assert "step 2 of 3" in win.tidy_bars[1].text.text()
+    win.tidy_bars[1].next_btn.click()
+    assert win.current_page() == "photos"
+    assert win.tidy_bars[2].next_btn.text().strip() == "Finish"
+    qtbot.waitUntil(lambda: win.photos.find_btn.isEnabled(), timeout=10000)
+    win.tidy_bars[2].next_btn.click()
+    assert win.current_page() == "home" and win.tidy is None
+    assert "Finished tidying" in win.home.notice.text()
+    assert not any(b.isVisibleTo(win) for b in win.tidy_bars)
+
+
+def test_tidy_can_stop(win):
+    win.tidy_drive(win.home.cards[0].drive)
+    win.tidy_bars[0].stop_btn.click()
+    assert win.tidy is None and not win.tidy_bars[0].isVisibleTo(win)

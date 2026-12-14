@@ -287,6 +287,9 @@ class ExactDupesView(QWidget):
         self.selected = set()
         self._group_of = {f.path: g for g in result.groups for f in g.files}
         self._rebuild()
+        if self.cards.current is None and self.cards.groups:
+            self.cards.set_current(0, 0, ensure_visible=False)
+        self._card_current(self.cards.current_file())   # never a file from the previous scan
 
     def mark_stale(self, uuids: set[str]) -> None:
         if not self.result or not (uuids - self.result.stale_drives):
@@ -414,6 +417,8 @@ class ExactDupesView(QWidget):
         if not r.groups:
             self.summary.setText(TEXTS[self.kind]["empty"] + (
                 f" ({r.skipped:,} photos couldn't be read or are too plain to compare.)" if r.skipped else ""))
+            self.ticked.setText("Nothing marked Trash yet")   # not what an earlier scan had marked
+            self.selection_changed.emit(0, 0)
         else:
             sizes = {f.path: f.entry.size for g in r.groups for f in g.files}
             freed = sum(sizes[p] for p in self.selected)

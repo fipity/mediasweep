@@ -65,7 +65,7 @@ src/mediasweep/
                          embed.verify -> trash original -> rename partial into place, keeps mtime/mode),
                          undo_batch (reverse order, all op kinds incl. trash and remux), recover_interrupted
                          (all op kinds), find_in_trash
-    movetool.py          build_move_plan for Tools > Move files to a folder
+    movetool.py          build_move_plan for the Files page
     phones.py            Android/MTP (and PTP camera) phones via gvfs folders (/run/user/<uid>/gvfs/mtp:host=...,
                          MEDIASWEEP_GVFS_DIR for tests): list_phones -> Phone(drive fstype "mtp"/"ptp", uuid
                          "phone:<host>", storages, media_roots DCIM/Pictures/Movies). Copy-only source: plan.validate
@@ -143,11 +143,12 @@ src/mediasweep/
                          bar, phase, ETA, current path, Pause/Cancel) / review / DonePanel (result + Undo, History,
                          Start again). Arranges steps only; never does file work
     main_window.py       Sidebar | QStackedWidget pages (home, duplicates, movies, photos, files, history, settings;
-                         show_page, Ctrl+1-7); a ToolWizard per tool (dup_wizard, movie_wizard, photo_wizard); one
+                         show_page, Ctrl+1-7); a ToolWizard per tool (dup_wizard, movie_wizard, photo_wizard, files_wizard); one
                          DrivesPanel moved into the current wizard's Choose slot; duplicate scan/trash drive dup_wizard
                          directly (done step replaces the old popup; TrashDoneDialog is its Details…); renamer/photos
                          report via their stage/progressed/said signals (_wire/_view_stage); badges every 1 s; stats
-                         saved after each duplicate scan
+                         saved after each duplicate scan. files_wizard (no drives panel). tidy_drive/tidy_next/
+                         tidy_stop: self.tidy = {drive, step} over TIDY; TidyBar on the three tool pages
     drives_panel.py      drive list (polls /proc/self/mountinfo every 2 s), extra folders, exclusions
     dupes_view.py        ExactDupesView(kind="exact"|"similar"|"versions"): tree + preview pane; trash_requested,
                          remove_paths(). DuplicateScanJob(similar=, versions=) fills DupResult.similar/.versions;
@@ -165,7 +166,9 @@ src/mediasweep/
     history_view.py      History tab: batches, ops, Undo whole batch / selected (executor.undo_batch), open log
     preview_table.py     PreviewTable (shared by every tool): model over Plan, tick/untick, filter, problems,
                          debounced re-validate on tick changes, apply_requested(plan); optional thumbnail hook
-    move_tool.py         MoveFilesDialog (Tools menu)
+    files_view.py        Files page (Choose → Look → Review → Move → Done): FolderPicker (path, drive, free space), MoveView
+                         (.where in the wizard's left slot, .options, .find_btn; same stage/progressed/said signals;
+                         build_move_plan in a QRunnable; Before & after | All files; one Move button)
     subtitles_dialog.py  SubtitlesDialog (Movies & TV "Add subtitles…" / Tools): FindJob -> PreviewTable -> EmbedJob
                          (download_for_apply then apply_plan)
     renamer_view.py      Movies & TV (RenamerJob -> PreviewTable with poster thumbnails), MatchDialog. .options + .find_btn
@@ -236,7 +239,7 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
   left empty; undo recreates it). A FileMove with action="trash" goes to its drive's Trash inside any Plan. Paths are stored
   relative to their drive; copy_move also stores dst_drive_uuid and trash_rel (original's Trash spot).
 - New tools should: build a Plan with make_move -> validate -> show PreviewTable -> ApplyJob ->
-  reload History. Never call os.rename/shutil.move directly.
+  reload History. In the UI: a view with stage/progressed/said signals inside a ToolWizard (main_window._wire). Never call os.rename/shutil.move directly.
 - FAT/exFAT can't store dates before 1980 and keep mtimes to 2 s; compare with tolerance.
 - Ubuntu 26.04 mounts removable media under /run/media/<user>/ (not /media/<user>/);
   nothing should assume either, always use lsblk mount points.
@@ -334,6 +337,9 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
   file list; one Apply button for all three. 279 tests + 6 fs.
 - **Redesign phase 5 (photo events)**: event cards with mosaics, a photo grid for the picked event, Before & after;
   one Sort button for all tabs. 285 tests + 6 fs.
+- **Redesign phase 6 (Files + Tidy)**: Files page is a wizard (from/into pickers, Before & after); "Tidy this drive"
+  walks Duplicates → Movies & TV → Photos with a TidyBar (Next / Stop) and a Next button on each Done step.
+  289 tests + 6 fs.
 - **Phone import (0.4.0)**: Photos & Videos > Import from phone… (gvfs MTP/PTP, copy-only, earlier imports and
   library copies skipped, phone thumbnails made in the background). 252 tests + 6 fs. Not yet tried with a real
   phone.

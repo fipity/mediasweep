@@ -3,6 +3,8 @@ by the tool pages; the duplicate scan bar sits at the bottom of the Duplicates p
 
 from __future__ import annotations
 
+import html
+
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt, QThreadPool, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
@@ -27,7 +29,8 @@ from .history_view import HistoryView
 from .progress import show as show_progress
 from .sidebar import PAGES, Sidebar
 from .trash_dialog import ConfirmTrashDialog, TrashDoneDialog, plural, size_or_dash
-from .wizard import APPLY, CHOOSE, DONE, REVIEW, SCAN, ToolWizard
+from .icons import icon
+from .wizard import APPLY, CHOOSE, DONE, REVIEW, SCAN, TidyBar, ToolWizard
 from .workers import DuplicateScanJob, TrashJob
 
 SCAN_HINT = "Scanning only reads your files. Nothing changes until you've reviewed what will happen and said yes."
@@ -111,8 +114,17 @@ class MainWindow(QMainWindow):
                                        [self.renamer.find_btn], self.renamer, SCAN_HINT)
         self.photo_wizard = ToolWizard(["Choose", "Find", "Review", "Sort", "Done"], self.photos.options,
                                        [self.photos.find_btn, self.photos.phone_btn], self.photos, SCAN_HINT)
+        from .files_view import HINT as FILES_HINT, MoveView
+
+        self.files = MoveView(lambda: self.drives_panel.drives)
+        self.files_wizard = ToolWizard(["Choose", "Look", "Review", "Move", "Done"], self.files.options,
+                                       [self.files.find_btn], self.files, FILES_HINT)
+        self.files_wizard.slot.addWidget(self.files.where)
+        self.files_wizard.back_btn.setText(" Choose other folders")
         self._wire(self.renamer, self.movie_wizard)
         self._wire(self.photos, self.photo_wizard)
+        self._wire(self.files, self.files_wizard)
+        self.files.applied.connect(self.history_view.reload)
 
         # Pages
         self.sidebar = Sidebar()
@@ -120,6 +132,8 @@ class MainWindow(QMainWindow):
         self.stack = QStackedWidget()
         self.pages: dict[str, QWidget] = {}
         self.source_slots: dict[str, QVBoxLayout] = {}
+        self.tidy: dict | None = None      # "Tidy this drive" in progress: {"drive", "step"}
+        self.tidy_bars: list[TidyBar] = []
         from .home import HomePage
         from .settings_page import SettingsPage
 
@@ -134,7 +148,14 @@ class MainWindow(QMainWindow):
         self._add_page("photos", self._tool_page(widgets.PageHeader(
             "Photos & Videos", "Sort your own photos and videos into event folders named after where they were "
             "taken, or import them from a phone."), self.photo_wizard))
-        self._add_page("files", self._files_page())
+        files_hdr = widgets.PageHeader("Files", "Move everything in one folder into another, on the same drive or "
+                                       "another one. Copies are checked before an original goes to the Trash.")
+        subs = widgets.button("Add subtitles to videos…", "", "subtitles")
+        subs.setToolTip("Find subtitles for your movies and episodes (your own files first, then OpenSubtitles.com) "
+                        "and put them inside the video file.")
+        subs.clicked.connect(self.renamer.add_subtitles)
+        files_hdr.actions.addWidget(subs)
+        self._add_page("files", self._tool_page(files_hdr, self.files_wizard, drives=False))
         self._add_page("history", self._plain_page(widgets.PageHeader(
             "History", "Every change mediasweep made. Undo a whole batch or single files; nothing is overwritten."),
             self.history_view))
@@ -183,48 +204,24 @@ class MainWindow(QMainWindow):
         lay.addWidget(body, 1)
         return page
 
-    def _tool_page(self, header: QWidget, wizard: ToolWizard) -> QWidget:
+    TIDY = [("duplicates", "Duplicates"), ("movies", "Movies & TV"), ("photos", "Photos & Videos")]
+
+    def _tool_page(self, header: QWidget, wizard: ToolWizard, drives: bool = True) -> QWidget:
         """Header on top, then the tool's steps; the shared 'drives and folders' panel sits in step 1."""
         page = QWidget()
         lay = QVBoxLayout(page)
         lay.setContentsMargins(theme.SPACE["xxl"], theme.SPACE["xl"], theme.SPACE["xl"], theme.SPACE["l"])
         lay.setSpacing(theme.SPACE["l"])
         lay.addWidget(header)
+        if drives:   # the tools "Tidy this drive" walks through
+            bar = TidyBar()
+            bar.next_btn.clicked.connect(self.tidy_next)
+            bar.stop_btn.clicked.connect(self.tidy_stop)
+            self.tidy_bars.append(bar)
+            lay.addWidget(bar)
         lay.addWidget(wizard, 1)
-        self.source_slots[id(page)] = wizard.slot
-        return page
-
-    def _files_page(self) -> QWidget:
-        page = QWidget()
-        lay = QVBoxLayout(page)
-        lay.setContentsMargins(theme.SPACE["xxl"], theme.SPACE["xl"], theme.SPACE["xl"], theme.SPACE["l"])
-        lay.setSpacing(theme.SPACE["l"])
-        lay.addWidget(widgets.PageHeader("Files", "Tools for any files: move a selection into one folder, or add "
-                                         "subtitles to your videos."))
-        row = QHBoxLayout()
-        row.setSpacing(theme.SPACE["l"])
-        for icon_name, title, text, label_, slot in (
-                ("folder-input", "Move files to a folder",
-                 "Pick files or folders and move them into one folder, on the same drive or another one. "
-                 "Copies to another drive are checked before the original goes to the Trash.",
-                 "Move files…", self._move_tool),
-                ("subtitles", "Add subtitles to videos",
-                 "Find subtitles for your movies and episodes (your own files first, then OpenSubtitles.com) "
-                 "and put them inside the video file.", "Add subtitles…", self.renamer.add_subtitles)):
-            card = widgets.Card()
-            card.setMaximumWidth(460)
-            top = QHBoxLayout()
-            top.addWidget(widgets.IconLabel(icon_name, "accent", 28), 0, Qt.AlignTop)
-            top.addWidget(widgets.label(title, "heading"), 1)
-            card.lay.addLayout(top)
-            card.lay.addWidget(widgets.label(text, "muted", wrap=True))
-            b = widgets.button(label_, "primary")
-            b.clicked.connect(slot)
-            card.lay.addWidget(b, 0, Qt.AlignLeft)
-            row.addWidget(card, 1)
-        row.addStretch(1)
-        lay.addLayout(row)
-        lay.addStretch(1)
+        if drives:
+            self.source_slots[id(page)] = wizard.slot
         return page
 
     def current_page(self) -> str:
@@ -297,7 +294,7 @@ class MainWindow(QMainWindow):
         """Movies & TV and Photos & Videos tell their wizard which step they are on."""
         view.said.connect(wiz.choose.say)
         view.progressed.connect(lambda phase, done, total, path: wiz.progress.report(
-            phase, done, total, f"{done:,} of {total:,}" if total else f"{done:,}", path))
+            phase, done, total, f"{done:,} of {total:,}" if total else (f"{done:,}" if done else ""), path))
         view.stage.connect(lambda step: self._view_stage(view, wiz, step))
         wiz.progress.cancel_btn.clicked.connect(view.cancel)
 
@@ -305,7 +302,7 @@ class MainWindow(QMainWindow):
         phone = getattr(view, "phone", None)
         if step == "scan":
             title = (f"Reading {phone.name}" if phone else "Looking for photos & videos") \
-                if view is self.photos else "Looking for movies & TV"
+                if view is self.photos else ("Looking at the files" if view is self.files else "Looking for movies & TV")
             wiz.progress.start(title, "smartphone" if phone else "scan-search",
                                safe="Nothing on your drives changes while this runs." if not phone
                                else "Nothing on the phone is changed.")
@@ -318,6 +315,8 @@ class MainWindow(QMainWindow):
         elif step == "apply":
             if view is self.photos:
                 title, icon_name = ("Copying from the phone", "smartphone") if phone else ("Sorting", "folder-tree")
+            elif view is self.files:
+                title, icon_name = "Moving files", "folder-input"
             else:
                 title, icon_name = "Renaming & moving", "clapperboard"
             wiz.progress.start(title, icon_name, safe="Every step is written to History first, so it can be undone.")
@@ -326,11 +325,12 @@ class MainWindow(QMainWindow):
             report, msg = view.last_report, view.last_message
             head, _, rest = msg.partition(". ")
             wiz.has_results = False
+            tidy = self._tidy_action() if wiz is not self.files_wizard else []
             wiz.done.show_result(head.rstrip("."), rest, [
                 ("Undo", "", "undo-2", lambda: self._undo_from(wiz, report.batch_id)),
                 ("See in History", "flat", "history", lambda: self.show_page("history")),
-                ("Start again", "primary", "", lambda: wiz.go(CHOOSE)),
-            ], ok=not report.failed)
+                ("Start again", "" if tidy else "primary", "", lambda: wiz.go(CHOOSE)),
+            ] + tidy, ok=not report.failed)
             wiz.go(DONE)
 
     def _undo_from(self, wiz: ToolWizard, batch_id: int) -> None:
@@ -344,12 +344,57 @@ class MainWindow(QMainWindow):
     # Home actions ---------------------------------------------------------------
 
     def tidy_drive(self, drive: Drive) -> None:
-        self.show_page("duplicates")
-        self.start_scan([drive.mountpoint])
+        """Duplicates, then Movies & TV, then Photos & Videos, all on this drive. Each step is the tool's own
+        page with its own preview; a bar on top says where you are and goes on to the next tool."""
+        self.tidy = {"drive": drive, "step": 0}
+        self._tidy_run()
+
+    def tidy_next(self) -> None:
+        if self.tidy is None:
+            return
+        self.tidy["step"] += 1
+        if self.tidy["step"] >= len(self.TIDY):
+            name = self.tidy["drive"].display_name
+            self.tidy_stop()
+            self.show_page("home")
+            self.home.say(f"Finished tidying {name}. Everything you changed is in History and can be undone.")
+            return
+        self._tidy_run()
+
+    def tidy_stop(self) -> None:
+        self.tidy = None
+        self._tidy_bars()
+
+    def _tidy_run(self) -> None:
+        key = self.TIDY[self.tidy["step"]][0]
+        self._tidy_bars()
+        self.drive_tool(key, self.tidy["drive"])
+
+    def _tidy_bars(self) -> None:
+        t = self.tidy
+        for bar in self.tidy_bars:
+            bar.setVisible(t is not None)
+            if t is None:
+                continue
+            i = t["step"]
+            bar.text.setText(f"Tidying <b>{html.escape(t['drive'].display_name)}</b> · step {i + 1} of "
+                             f"{len(self.TIDY)}: {self.TIDY[i][1]}. Skip what you don't need.")
+            last = i + 1 >= len(self.TIDY)
+            bar.next_btn.setText(" Finish" if last else f" Next: {self.TIDY[i + 1][1]}".replace("&", "&&"))
+            bar.next_btn.setIcon(icon("check" if last else "arrow-right", "on_accent"))
+
+    def _tidy_action(self) -> list:
+        """A Done panel's "go on" button while tidying."""
+        if self.tidy is None:
+            return []
+        i = self.tidy["step"]
+        text = "Finish tidying" if i + 1 >= len(self.TIDY) else f"Next: {self.TIDY[i + 1][1]}"
+        return [(text, "primary", "arrow-right", self.tidy_next)]
 
     def drive_tool(self, key: str, drive: Drive) -> None:
         if key == "duplicates":
-            self.tidy_drive(drive)
+            self.show_page("duplicates")
+            self.start_scan([drive.mountpoint])
         elif key == "movies":
             self.show_page("movies")
             self.renamer.find([drive.mountpoint])
@@ -609,21 +654,14 @@ class MainWindow(QMainWindow):
             actions.append(("Scan again", "primary", "scan-search", lambda: w.go(CHOOSE)))
         w.has_results = bool(left)
         self.update_badges()
+        if self.tidy is not None:
+            actions = [(t, "" if k == "primary" else k, i, f) for t, k, i, f in actions] + self._tidy_action()
         w.done.show_result(title, body, actions, ok=not report.skipped, extra=extra)
         w.go(DONE)
 
     def _trash_details(self, report) -> None:
         self._done_dialog = TrashDoneDialog(report, self)
         self._done_dialog.open()
-
-    def _move_tool(self) -> None:
-        from .move_tool import MoveFilesDialog
-
-        dlg = MoveFilesDialog(self.drives_panel.drives, self)
-        dlg.exec()
-        if dlg.applied_batch is not None:
-            self.history_view.reload()
-            self.status.setText("Files moved. Undo from the History tab if needed.")
 
     def open_settings(self) -> None:
         self.show_page("settings")

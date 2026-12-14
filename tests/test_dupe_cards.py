@@ -78,3 +78,20 @@ def test_click_outside_rows_does_nothing(view, qtbot):
     v = view
     qtbot.mouseClick(v.cards.viewport(), Qt.LeftButton, pos=QPoint(5, v.cards.viewport().height() - 5))
     assert v.selected == set()
+
+
+def test_a_scan_with_nothing_found_clears_the_old_marks(view, qtbot):
+    from dataclasses import replace
+
+    v = view
+    qtbot.mouseClick(v.cards.viewport(), Qt.LeftButton, pos=badge_point(v, 0, 0))
+    v.cards.set_current(0, 0)
+    assert "1</b> file marked" in v.ticked.text()
+    seen = []
+    v.selection_changed.connect(lambda n, b: seen.append((n, b)))
+    old = v.result.groups
+    v.set_result(replace(v.result, groups=[]))
+    assert v.ticked.text() == "Nothing marked Trash yet" and seen[-1] == (0, 0)
+    assert v.preview.path is None and not v.trash_btn.isEnabled()
+    v.set_result(replace(v.result, groups=list(old)))
+    assert v.preview.path == v.cards.current_file().path          # the new results' file, not a leftover

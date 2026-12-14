@@ -102,6 +102,9 @@ class HomePage(QWidget):
         self.cards: list[DriveCard] = []
         self._cols = 0
 
+        self.notice = label("", "keep", wrap=True)   # one-line news, e.g. "Finished tidying …"
+        self.notice.setVisible(False)
+        self.notice.setAccessibleName("Notice")
         self.header = PageHeader("Home", "Your drives at a glance. Nothing changes until you review and apply.")
         add = button("Scan a folder…", "", "folder-open")
         add.clicked.connect(self.choose_folder)
@@ -190,6 +193,7 @@ class HomePage(QWidget):
         outer.setContentsMargins(theme.SPACE["xxl"], theme.SPACE["xl"], theme.SPACE["xl"], 0)
         outer.setSpacing(theme.SPACE["l"])
         outer.addWidget(self.header)
+        outer.addWidget(self.notice)
         outer.addWidget(scroll, 1)
 
     # data ----------------------------------------------------------------------------------
@@ -273,6 +277,10 @@ class HomePage(QWidget):
         self._layout_cards()
 
     # folders ---------------------------------------------------------------------------------
+    def say(self, text: str) -> None:
+        self.notice.setText(text)
+        self.notice.setVisible(bool(text))
+
     def choose_folder(self) -> None:
         path = QFileDialog.getExistingDirectory(self, "Choose a folder to scan for duplicates",
                                                 os.path.expanduser("~"))

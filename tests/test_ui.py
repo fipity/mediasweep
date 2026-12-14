@@ -176,23 +176,50 @@ def test_preview_table_ticks_problems_and_apply(qtbot, tmp_path):
     assert t.proxy.rowCount() == 1
 
 
-def test_move_dialog_previews_and_applies(qtbot, tmp_path, monkeypatch):
+def test_move_view_previews_and_applies(qtbot, tmp_path, monkeypatch):
     from PySide6.QtWidgets import QMessageBox
 
-    from mediasweep.ui.move_tool import MoveFilesDialog
+    from mediasweep.ui.files_view import MoveView
 
     d = make_drive(tmp_path / "disk", "D1")
     write(tmp_path / "disk" / "in" / "a.txt", "a")
-    dlg = MoveFilesDialog([d])
-    qtbot.addWidget(dlg)
-    dlg.src.setText(str(tmp_path / "disk" / "in"))
-    dlg.dst.setText(str(tmp_path / "disk" / "out"))
-    dlg.build()
-    assert dlg.preview.model and len(dlg.preview.model.plan.moves) == 1
+    v = MoveView(lambda: [d])
+    qtbot.addWidget(v)
+    stages = []
+    v.stage.connect(stages.append)
+    v.src.set_path(str(tmp_path / "disk" / "in"))
+    v.dst.set_path(str(tmp_path / "disk" / "out"))
+    assert "Same drive" in v.how.text()
+    v.find()
+    qtbot.waitUntil(lambda: v.preview.model is not None, timeout=5000)
+    assert stages == ["scan", "review"] and len(v.preview.model.plan.moves) == 1
+    assert len(v.before_after.after.files) == 1
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
-    dlg.preview.apply_btn.click()
-    qtbot.waitUntil(lambda: dlg.applied_batch is not None, timeout=5000)
+    v.preview.apply_btn.click()
+    qtbot.waitUntil(lambda: v.last_report is not None, timeout=5000)
     assert (tmp_path / "disk" / "out" / "a.txt").read_text() == "a"
+    assert stages[-2:] == ["apply", "done"] and "Moved 1 file" in v.last_message
+
+
+def test_move_view_refuses_bad_folders(qtbot, tmp_path):
+    from mediasweep.ui.files_view import MoveView
+
+    d = make_drive(tmp_path / "disk", "D1")
+    (tmp_path / "disk" / "a" / "b").mkdir(parents=True)
+    v = MoveView(lambda: [d])
+    qtbot.addWidget(v)
+    said = []
+    v.said.connect(said.append)
+    v.find()
+    assert "Choose a folder" in said[-1]
+    v.src.set_path(str(tmp_path / "disk" / "a" / "b"))
+    v.dst.set_path(str(tmp_path / "disk" / "a"))
+    v.find()
+    assert "holds the one you're moving from" in said[-1]
+    v.swap()
+    assert v.src.path.endswith(os.sep + "a") and v.dst.path.endswith("b")
+    v.find()                                   # an empty folder: back to Choose with a note
+    qtbot.waitUntil(lambda: "no files" in said[-1], timeout=5000)
 
 
 def test_signals_carry_sizes_over_2_gib(qtbot):

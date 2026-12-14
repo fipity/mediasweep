@@ -195,6 +195,18 @@ if args.set == "wizard":   # the steps of a tool: Choose, Scan (frozen mid-way),
     ph.tabs.setCurrentWidget(ph.before_after)
     shots("photos-3-tree")
     ph.tabs.setCurrentWidget(ph.grid)
+    w.show_page("files", animate=False)
+    fv = w.files
+    fv.src.set_path(str(demo / "Downloads"))
+    fv.dst.set_path(str(demo / "Sorted downloads"))
+    shots("files-1-choose")
+    fv.find()
+    settle(lambda: fv.preview.model is not None and fv.find_btn.isEnabled())
+    shots("files-3-review")
+    w.tidy_drive(DISK)
+    settle(lambda: w.scan_btn.isEnabled())
+    shots("tidy-1-duplicates")
+    w.tidy_stop()
     w.show_page("duplicates", animate=False)   # trash last, so the other tools still see the demo files
     mw.ConfirmTrashDialog.exec = lambda self: mw.ConfirmTrashDialog.Accepted   # demo files in the temp folder only
     w.trash_selected(w.exact)

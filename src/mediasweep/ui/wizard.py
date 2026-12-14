@@ -472,3 +472,23 @@ class ToolWizard(QWidget):
             anim.finished.connect(lambda p=page: p.setGraphicsEffect(None))
             anim.start()
             self._anim = anim
+
+
+class TidyBar(widgets.Card):
+    """Shown on the tool pages while "Tidy this drive" walks through Duplicates, Movies & TV and Photos."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent, padding=theme.SPACE["m"])
+        self.text = widgets.label("", "")
+        self.text.setTextFormat(Qt.RichText)
+        self.text.setAccessibleName("Tidy this drive")
+        self.next_btn = widgets.button("Next", "primary", "arrow-right")
+        self.stop_btn = widgets.button("Stop tidying", "flat", "x")
+        row = QHBoxLayout()
+        row.setSpacing(theme.SPACE["m"])
+        row.addWidget(widgets.IconLabel("sparkles", "accent", 20))
+        row.addWidget(self.text, 1)
+        row.addWidget(self.stop_btn)
+        row.addWidget(self.next_btn)
+        self.lay.addLayout(row)
+        self.hide()
