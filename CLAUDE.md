@@ -189,6 +189,8 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - Ubuntu 26.04 mounts removable media under /run/media/<user>/ (not /media/<user>/);
   nothing should assume either, always use lsblk mount points.
 - Commit after each phase with tests passing; update this file's Status section.
+- CI runs as uid 1001: tests must not assume `.Trash-1000` unless they build Trasher(uid=1000). The release
+  container (ubuntu:26.04) is minimal: anything Qt needs for the offline check goes in release.yml's apt list.
 - Releasing: bump the version (pyproject, __init__, README, docs/SETUP.md), commit, push, then
   `git tag vX.Y.Z && git push origin vX.Y.Z` (only when the owner asks for a release).
 
