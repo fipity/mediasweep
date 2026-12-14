@@ -25,6 +25,8 @@ jobs:
           cache: pip
       - name: System packages (exiftool, ffmpeg, Qt libraries)
         run: |
+          # the runner's own Microsoft package source isn't needed here and sometimes fails
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libimage-exiftool-perl ffmpeg \
             libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
