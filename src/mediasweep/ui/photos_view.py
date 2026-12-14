@@ -29,6 +29,8 @@ from .preview_table import PreviewTable
 from .thumb_loader import loader
 from .workers import ApplyJob, PhotoScanJob, PlacesDownloadJob
 from . import theme, widgets
+from .photo_cards import ROLE_CARD, EventCards, PhotoGrid
+from .plan_views import BeforeAfter
 
 _thumbs: dict[str, QPixmap | None] = {}
 _QT_READABLE = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".tif", ".tiff", ".bmp"}
@@ -52,6 +54,31 @@ def thumbnail(m: FileMove) -> QPixmap | None:
         img = r.read()
         _thumbs[path] = QPixmap.fromImage(img) if not img.isNull() else None
     return _thumbs[path]
+
+
+def when(start, end) -> str:
+    """'Sat 5 Apr 2025', '12–13 Apr 2025 · 2 days', '30 Apr – 2 May 2025 · 3 days'."""
+    days = (end.date() - start.date()).days + 1
+    if days == 1:
+        return f"{start:%a} {start.day} {start:%b %Y}"
+    if (start.year, start.month) == (end.year, end.month):
+        span = f"{start.day}–{end.day} {end:%b %Y}"
+    elif start.year == end.year:
+        span = f"{start.day} {start:%b} – {end.day} {end:%b %Y}"
+    else:
+        span = f"{start.day} {start:%b %Y} – {end.day} {end:%b %Y}"
+    return f"{span} · {days} days"
+
+
+def count_text(mains: list[FileMove]) -> str:
+    from .icons import FILE_TYPES
+
+    videos = sum(1 for m in mains if os.path.splitext(m.src)[1].lower() in FILE_TYPES["video"])
+    photos = len(mains) - videos
+    bits = [f"{photos:,} photo{'s' if photos != 1 else ''}"] if photos else []
+    if videos:
+        bits.append(f"{videos:,} video{'s' if videos != 1 else ''}")
+    return " · ".join(bits) or "Nothing to sort"
 
 
 def details(m: FileMove) -> str:
@@ -245,30 +272,55 @@ class PhotosView(QWidget):
         eb = QHBoxLayout()
         for b in (self.rename_btn, self.merge_btn, self.split_btn, self.undo_edits_btn):
             eb.addWidget(b)
-        left = QWidget()
-        ll = QVBoxLayout(left)
-        ll.setContentsMargins(0, 0, 0, 0)
-        ll.addWidget(self.events, 1)
-        ll.addLayout(eb)
-
         self.preview = PreviewTable(details=details, apply_label="Sort", thumbnail=thumbnail, row_height=52)
         self.preview.apply_requested.connect(self.apply)
         loader().ready.connect(self._thumb_ready)
+
+        # Events as cards: a view over self.events (same model, same selection), which stays the source of truth
+        # for selecting, renaming, merging and splitting.
+        self.events.setParent(self)
+        self.events.hide()
+        self.event_cards = EventCards(self.events, self.preview)
+        self.event_cards.rename = self.rename_event
+        self.event_cards.toggled.connect(self._ticks_changed)
+        left = QWidget()
+        left.setMinimumWidth(390)
+        ll = QVBoxLayout(left)
+        ll.setContentsMargins(0, 0, 0, 0)
+        ll.addWidget(self.event_cards, 1)
+        ll.addLayout(eb)
+
+        self.grid = PhotoGrid(self.preview)
         self.map = MapView(config)
         self.map.event_clicked.connect(self._map_clicked)
+        self.before_after = BeforeAfter()
+        self._tree_dirty = True
         self.tabs = QTabWidget()
-        self.tabs.addTab(self.preview, "Files")
+        self.tabs.addTab(self.grid, "Photos")
+        self.tabs.addTab(self.preview, "List")
         self.tabs.addTab(self.map, "Map")
+        self.tabs.addTab(self.before_after, "Before && after")
+        self.tabs.currentChanged.connect(lambda *_: self._refresh_tree())
         split = QSplitter()
         split.addWidget(left)
         split.addWidget(self.tabs)
-        split.setSizes([360, 1000])
+        split.setSizes([400, 1000])
+        split.setChildrenCollapsible(False)
+
+        self.summary = widgets.label("", "")
+        self.summary.setTextFormat(Qt.RichText)
+        bottom = QHBoxLayout()
+        self.note = widgets.label("Nothing changes until you click Sort. Undo any time from History.", "muted")
+        bottom.addWidget(self.note, 1)
+        bottom.addWidget(self.summary)
+        bottom.addWidget(self.preview.apply_btn)   # one Sort/Import button, whichever tab is showing
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.status)
         lay.addLayout(sl)
         lay.addWidget(split, 1)
+        lay.addLayout(bottom)
         self.last_report = None
         self.last_message = ""
         self._sliders(save=False)
@@ -346,6 +398,25 @@ class PhotosView(QWidget):
         """Known drives, plus the phone being imported from."""
         return self.drives_panel.drives + ([self.phone.drive] if self.phone else [])
 
+    def _set_plan(self, plan: Plan | None) -> None:
+        self.preview.set_plan(plan)
+        if self.preview.model is not None:
+            self.preview.model.modelReset.connect(self._ticks_changed)
+            self.preview.model.dataChanged.connect(self._ticks_changed)
+        self.grid.hide_companions()
+        self._ticks_changed()
+
+    def _ticks_changed(self, *_) -> None:
+        self.summary.setText(self.preview.summary.text() if self.preview.model else "")
+        self.event_cards.viewport().update()
+        self._tree_dirty = True
+        self._refresh_tree()
+
+    def _refresh_tree(self) -> None:
+        if self._tree_dirty and self.tabs.currentWidget() is self.before_after:
+            self.before_after.set_plan(self.preview.model.plan if self.preview.model else None)
+            self._tree_dirty = False
+
     def _say(self, text: str) -> None:
         self.status.setText(text)
         self.said.emit(text)
@@ -405,6 +476,8 @@ class PhotosView(QWidget):
     def _scan(self, roots: list[str]) -> None:
         self.found = None
         self.preview.apply_btn.setText("Import" if self.phone else "Sort")
+        self.event_cards.verb = "Import" if self.phone else "Sort"
+        self.note.setText(f"Nothing changes until you click {self.event_cards.verb}. Undo any time from History.")
         self.control = ScanControl()
         job = PhotoScanJob(roots, self.drives(), self.config, self.library(), self.control, phone=self.phone)
         job.signals.progress.connect(self._progress)
@@ -448,7 +521,7 @@ class PhotosView(QWidget):
         self.events.blockSignals(False)
         if not lib:
             self.map.set_events([])
-            self.preview.set_plan(None)
+            self._set_plan(None)
             self.status.setText(f"Found {len(found.items):,} photos/videos. Choose where to sort them into "
                                 "(Sort into…) to see the preview.")
             return
@@ -457,11 +530,18 @@ class PhotosView(QWidget):
         for m in plan.moves:
             if m.src in keep and m.ok:
                 m.checked = keep[m.src]
-        self.preview.set_plan(plan)
+        self._set_plan(plan)
         counts = Counter(m.group for m in plan.moves if m.info.get("role") == "main")
         folder_of = {m.group: m.info["folder"] for m in plan.moves}
         everything = QTreeWidgetItem([f"All events ({len(counts)})", f"{sum(counts.values()):,}", ""])
         everything.setData(0, Qt.UserRole, None)
+        mains = [m for m in plan.moves if m.info.get("role") == "main"]
+        shown = [e for i, e in enumerate(events) if counts.get(str(i))]
+        everything.setData(0, ROLE_CARD, {
+            "title": "All events", "thumbs": [m.info.get("thumb") for m in mains[:4]],
+            "when": (f"{len(counts)} event{'s' if len(counts) != 1 else ''} · "
+                     + when(shown[0].start, shown[-1].end).split(" · ")[0]) if shown else "",
+            "counts": count_text(mains), "flags": []})
         self.events.addTopLevelItem(everything)
         select = everything
         dots = []
@@ -472,6 +552,20 @@ class PhotosView(QWidget):
             it = QTreeWidgetItem([folder_of[g].split("/", 1)[-1], f"{counts[g]:,}", str(ev.days)])
             it.setData(0, Qt.UserRole, g)
             it.setData(0, Qt.UserRole + 1, ev.items[0].path)
+            ev_mains = [m for m in mains if m.group == g]
+            flags = []
+            guessed = sum(1 for m in ev_mains if m.info["item"].guessed)
+            if guessed:
+                flags.append((f"{guessed} guessed date{'s' if guessed != 1 else ''}", "review"))
+            copies = sum(1 for m in ev_mains if m.info["item"].duplicate_of)
+            if copies:
+                flags.append((f"{copies} already sorted", "muted"))
+            if ev.renamed:
+                flags.append(("Renamed", "info"))
+            it.setData(0, ROLE_CARD, {
+                "title": ev.place or f"{ev.start:%A}", "when": when(ev.start, ev.end),
+                "thumbs": [m.info.get("thumb") for m in ev_mains[:4]], "counts": count_text(ev_mains),
+                "flags": flags})
             it.setToolTip(0, folder_of[g] + ("\n(renamed by you)" if ev.renamed else ""))
             if ev.renamed:
                 f = QFont(it.font(0))
@@ -655,12 +749,13 @@ class PhotosView(QWidget):
         self.found = None
         self.phone = None
         self.preview.apply_btn.setText("Sort")
+        self.event_cards.verb = "Sort"
         self._events = []
         self.events.blockSignals(True)
         self.events.clear()
         self.events.blockSignals(False)
         self.map.set_events([])
-        self.preview.set_plan(None)
+        self._set_plan(None)
         self.status.setText(msg)
         self.last_report, self.last_message = report, msg
         self.applied.emit()

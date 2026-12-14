@@ -181,7 +181,12 @@ src/mediasweep/
                          Photos tab: home area (offline place search or lat,lon) + radius, Area names tab
     area_names.py        AreaNamesEditor (list, Add/Edit/Remove) + AreaDialog (name + places via Places.search)
     photos_view.py       Photos & Videos (.options, .find_btn, .phone_btn on Choose; same stage/progressed/said): PhotoScanJob (+ duplicate check), event list (one row per event;
-                         Rename/Merge/Split here/Reset) + Files|Map tabs, sliders re-split live, PlacesDialog, Sort
+                         Rename/Merge/Split here/Reset) + Photos|List|Map|Before & after tabs, sliders re-split live,
+                         PlacesDialog, Sort. self.events (QTreeWidget, hidden) stays the source of truth for events;
+                         event_cards shares its model + selection. apply_btn lives in the view's bottom bar
+    photo_cards.py       EventCards (event rows as cards: 2x2 mosaic, place, when(), counts, flags, Sort/Skip pill ticks
+                         the whole event via PreviewModel.setData; data in ROLE_CARD) and PhotoGrid (thumbnails of the
+                         PreviewTable's proxy, shared selection, companions hidden, badge/Space ticks one photo)
     map_view.py          QGraphicsView map: offline lat/lon grid by default; OSM tiles only after a Yes
                          (config.map_tiles_online), z/x/y only, 2 at a time, cached in cache/tiles, fetched when
                          the view settles (120 ms), old zoom level kept until the new one is complete.
@@ -327,6 +332,8 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
   (struck-through names for Trash), a List view with the old columns, name filter, keyboard marking. 274 tests + 6 fs.
 - **Redesign phase 4 (Movies & TV review)**: Matches list with posters and confidence, Before & after trees, the
   file list; one Apply button for all three. 279 tests + 6 fs.
+- **Redesign phase 5 (photo events)**: event cards with mosaics, a photo grid for the picked event, Before & after;
+  one Sort button for all tabs. 285 tests + 6 fs.
 - **Phone import (0.4.0)**: Photos & Videos > Import from phone… (gvfs MTP/PTP, copy-only, earlier imports and
   library copies skipped, phone thumbnails made in the background). 252 tests + 6 fs. Not yet tried with a real
   phone.

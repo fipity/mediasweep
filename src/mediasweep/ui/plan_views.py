@@ -28,6 +28,7 @@ class _Tree(QTreeWidget):
         super().__init__(parent)
         self.setHeaderLabels(["Name", "Size"])
         self.setUniformRowHeights(True)
+        self.setIndentation(14)   # deep library folders: leave room for the names
         self.setTextElideMode(Qt.ElideMiddle)
         self.setAccessibleName(title)
         self.files: dict[int, QTreeWidgetItem] = {}

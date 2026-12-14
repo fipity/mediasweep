@@ -456,9 +456,10 @@ class ToolWizard(QWidget):
         if step != CHOOSE:
             self.choose.say("")
         if changed:  # keyboard users land on the list of this step, not on whatever button came first
-            view = page.findChild(QAbstractItemView)
-            if view is not None and view.isVisibleTo(self):
-                view.setFocus(Qt.OtherFocusReason)
+            for view in page.findChildren(QAbstractItemView):   # the first one that is showing
+                if view.isVisibleTo(self):
+                    view.setFocus(Qt.OtherFocusReason)
+                    break
         ms = theme.manager().ms("page") if animate and changed else 0
         if ms:
             effect = QGraphicsOpacityEffect(page)
