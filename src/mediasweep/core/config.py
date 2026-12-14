@@ -48,6 +48,9 @@ class Config:
     library_roots: dict[str, str] = field(default_factory=dict)
     movies_folder: str = "Movies"
     tv_folder: str = "TV Shows"
+    move_subtitles: bool = True        # subtitles move and are renamed with their video
+    remove_empty_folders: bool = True  # remove release folders left empty (undoable)
+    clean_junk: bool = False           # .nfo/.txt/.url/.exe/samples in release folders -> Trash
     # Later phases (kept here so the file format is stable)
     similarity_threshold: int = 8
     event_gap_hours: float = 6.0

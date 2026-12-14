@@ -8,8 +8,10 @@ marked done/failed. Guarantees:
 - Other drive: copy to a temporary name -> fsync -> re-read and compare BLAKE3 ->
   rename into place -> only then move the ORIGINAL to its drive's Trash.
 - Nothing is ever permanently deleted. The only files removed are mediasweep's
-  own partial copies that failed verification, and empty folders it created
-  itself (os.rmdir, which refuses non-empty folders).
+  own partial copies that failed verification. Folders are only ever removed
+  with os.rmdir (which refuses non-empty folders): ones mediasweep created, and
+  ones a batch left empty (plan.cleanup_dirs, logged as "rmdir", undo recreates).
+- Files a plan marks action="trash" go to their own drive's Trash (undoable).
 - Undo runs in reverse order and refuses to touch anything changed since.
 """
 
@@ -38,6 +40,8 @@ class ApplyReport:
     failed: list[tuple[str, str]] = field(default_factory=list)
     notes: list[tuple[str, str]] = field(default_factory=list)
     moved: dict[str, str] = field(default_factory=dict)  # src -> dst for successful moves
+    trashed: list[str] = field(default_factory=list)
+    removed_dirs: list[str] = field(default_factory=list)
     log_path: str | None = None
     cancelled: bool = False
 
@@ -85,13 +89,19 @@ def apply_plan(plan: Plan, history: History, trasher: Trasher | None = None,
                 control.checkpoint()  # honour a Cancel pressed while the last file was moving
             reason = _precheck(m)
             if reason:
-                op = history.add_op(batch, next_seq(), "move", m.src_drive.uuid, m.src_drive.display_name,
+                op = history.add_op(batch, next_seq(), "trash" if m.action == "trash" else "move",
+                                    m.src_drive.uuid, m.src_drive.display_name,
                                     m.src_rel, m.size, dst_rel=m.dst_rel, dst_drive_uuid=m.dst_drive.uuid,
                                     dst_drive_label=m.dst_drive.display_name)
                 history.finish_op(op, SKIPPED, error=reason)
                 report.failed.append((m.src, reason))
                 continue
             try:
+                if m.action == "trash":
+                    _trash(m, history, batch, next_seq(), trasher)
+                    report.done += 1
+                    report.trashed.append(m.src)
+                    continue
                 _make_parents(m, history, batch, next_seq)
                 if m.cross_drive:
                     note = _copy_move(m, history, batch, next_seq(), trasher, control, hasher)
@@ -106,11 +116,49 @@ def apply_plan(plan: Plan, history: History, trasher: Trasher | None = None,
                 continue
             report.done += 1
             report.moved[m.src] = m.dst
+        if plan.cleanup_dirs:
+            drives = {m.src_drive.uuid: m.src_drive for m in plan.moves}
+            report.removed_dirs = _remove_empty_dirs(plan.cleanup_dirs, list(drives.values()), history, batch,
+                                                     next_seq)
     except Cancelled:
         report.cancelled = True
     finally:
         history.finish_batch(batch)
     return report
+
+
+def _trash(m: FileMove, history: History, batch: int, seq: int, trasher: Trasher) -> None:
+    op = history.add_op(batch, seq, "trash", m.src_drive.uuid, m.src_drive.display_name, m.src_rel, m.size)
+    try:
+        t = trasher.trash(m.src)
+    except OSError as exc:
+        history.finish_op(op, FAILED, error=exc.strerror or str(exc))
+        raise
+    history.finish_op(op, DONE, dst_rel=_rel(t.trashed_path, m.src_drive), info_rel=_rel(t.info_path, m.src_drive))
+
+
+def _remove_empty_dirs(dirs: list[str], drives: list[Drive], history: History, batch: int, next_seq) -> list[str]:
+    """os.rmdir each folder that is now empty, deepest first. Never touches a non-empty folder."""
+    removed = []
+    for d in sorted(set(dirs), key=lambda p: (-p.count("/"), p)):
+        drive = max((dr for dr in drives if d.startswith(dr.mountpoint.rstrip("/") + "/")),
+                    key=lambda dr: len(dr.mountpoint), default=None)
+        if drive is None or os.path.islink(d) or not os.path.isdir(d):
+            continue
+        try:
+            if os.listdir(d):
+                continue
+        except OSError:
+            continue
+        op = history.add_op(batch, next_seq(), "rmdir", drive.uuid, drive.display_name, _rel(d, drive), 0)
+        try:
+            os.rmdir(d)
+        except OSError as exc:
+            history.finish_op(op, FAILED, error=exc.strerror or str(exc))
+            continue
+        history.finish_op(op, DONE)
+        removed.append(d)
+    return removed
 
 
 def _precheck(m: FileMove) -> str | None:
@@ -122,6 +170,8 @@ def _precheck(m: FileMove) -> str | None:
         return "Not a regular file"
     if st.st_size != m.size or st.st_mtime_ns != m.mtime_ns:
         return "Changed since the preview was made"
+    if m.action == "trash":
+        return None
     fam = family(m.dst_drive.fstype)
     same_file = (not m.cross_drive and os.path.dirname(m.src) == os.path.dirname(m.dst)
                  and name_key(os.path.basename(m.src), fam) == name_key(os.path.basename(m.dst), fam))
@@ -220,6 +270,9 @@ def undo_batch(history: History, batch_id: int, drives: list[Drive], trasher: Tr
         if op.op == "mkdir":
             _undo_mkdir(op, by_uuid, history)
             continue
+        if op.op == "rmdir":
+            _undo_rmdir(op, by_uuid, history)
+            continue
         if op_ids is not None and op.id not in op_ids:
             continue
         missing = [u for u in {op.drive_uuid, op.target_drive} if u not in by_uuid]
@@ -287,6 +340,18 @@ def _undo_mkdir(op: Op, by_uuid: dict[str, Drive], history: History) -> None:
     history.set_op_status(op.id, RESTORED)
 
 
+def _undo_rmdir(op: Op, by_uuid: dict[str, Drive], history: History) -> None:
+    drive = by_uuid.get(op.drive_uuid)
+    if drive is None:
+        return
+    path = os.path.join(drive.mountpoint, op.src_rel)
+    try:
+        os.makedirs(path, exist_ok=True)
+    except OSError:
+        return
+    history.set_op_status(op.id, RESTORED)
+
+
 # ---------------------------------------------------------------------------
 # Crash recovery
 # ---------------------------------------------------------------------------
@@ -307,6 +372,11 @@ def recover_interrupted(history: History, drives: list[Drive], trasher: Trasher 
                 history.finish_op(op.id, DONE)
             else:
                 history.finish_op(op.id, FAILED, error="Interrupted")
+        elif op.op == "rmdir":
+            if os.path.isdir(original):
+                history.finish_op(op.id, FAILED, error="Interrupted; folder untouched")
+            else:
+                history.finish_op(op.id, DONE)
         elif op.op == "trash":
             if os.path.lexists(original):
                 history.finish_op(op.id, FAILED, error="Interrupted before it happened; file untouched")

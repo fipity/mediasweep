@@ -19,8 +19,9 @@ from .fmt import human_size
 
 ROLE_ID = Qt.UserRole + 1
 STATUS_TEXT = {"failed": "Failed", "skipped": "Left alone", "pending": "Interrupted"}
-DONE_TEXT = {"trash": "In Trash", "move": "Moved", "copy_move": "Copied, original in Trash", "mkdir": "Folder created"}
-UNDONE_TEXT = {"trash": "Restored", "mkdir": "Folder removed"}
+DONE_TEXT = {"trash": "In Trash", "move": "Moved", "copy_move": "Copied, original in Trash", "mkdir": "Folder created",
+             "rmdir": "Empty folder removed"}
+UNDONE_TEXT = {"trash": "Restored", "mkdir": "Folder removed", "rmdir": "Folder put back"}
 
 
 def status_text(op: Op) -> str:
@@ -124,7 +125,7 @@ class HistoryView(QWidget):
             shown = show(op.drive_uuid, op.drive_label, op.src_rel)
             if op.op == "trash":
                 target = "Trash"
-            elif op.op == "mkdir":
+            elif op.op in ("mkdir", "rmdir"):
                 target = ""
             else:
                 target = show(op.target_drive, op.dst_drive_label or op.drive_label, op.dst_rel)
@@ -133,7 +134,7 @@ class HistoryView(QWidget):
             it.setToolTip(0, shown)
             it.setToolTip(1, target if op.op != "trash" else f"In Trash as: {op.dst_rel}")
             it.setData(0, ROLE_ID, op.id)
-            if op.status != DONE or op.op == "mkdir":
+            if op.status != DONE or op.op in ("mkdir", "rmdir"):
                 it.setFlags(it.flags() & ~Qt.ItemIsSelectable)
             self.ops.addTopLevelItem(it)
         hdr = self.ops.header()

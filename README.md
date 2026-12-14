@@ -25,8 +25,8 @@ Scans only ever read files.
 | 2 | Safe trashing (per-drive Trash, last-copy guard, log, restore) | ✅ done |
 | 3 | Shared preview / apply / undo engine | ✅ done |
 | 4 | Movie & TV detection + TMDB + renaming | ✅ done |
-| 5 | Subtitles, folders, junk clean-up | next |
-| 6 | Photo & video sorter (dates, GPS + time events, offline places, map) | planned |
+| 5 | Subtitles, folders, junk clean-up | ✅ done |
+| 6 | Photo & video sorter (dates, GPS + time events, offline places, map) | next |
 | 7 | Similar photos, same movie in different quality | planned |
 | 8 | .deb packaging, screenshots, demo | planned |
 
@@ -103,6 +103,18 @@ Scans only ever read files.
 - Files move into the **library folder chosen for their own drive** (File →
   Settings → Library folders), so a rename never copies between drives. Names
   are fixed for FAT32/exFAT/NTFS (`Mission: Impossible` → `Mission - Impossible`).
+- **Subtitles move with their video** and get matching names:
+  `The Matrix (1999).en.srt`, `.en.forced.srt`, `.en.sdh.srt`, a second English
+  track as `.2.en.srt`; `.idx`/`.sub` pairs stay together. They're found next
+  to the video (`Movie.eng.srt`), in `Subs/` (`Subs/2_English.srt`), and in
+  season-pack folders (`Subs/Show.S01E02/2_English.srt`).
+- **Folders left empty** after a move (the old release folder, its `Subs/` and
+  `Sample/`) are removed. Only completely empty folders, never your scan
+  folder, home, Downloads, Videos or a drive's root. Undo puts them back.
+- **Junk clean-up (off by default)**: `.nfo`, `.txt`, `.url`, `.exe`, `.sfv`,
+  `Thumbs.db` and sample clips go to the drive's Trash, but only inside a
+  folder that holds nothing but the movie or show being moved, and only if that
+  video is being moved too. Your own notes elsewhere are never touched.
 - Apply, then undo from History, like every other change.
 - TMDB answers and posters are cached in `~/.cache/mediasweep/`, so a second
   look-up of the same folder is instant and works offline.

@@ -35,6 +35,7 @@ class FileMove:
     info: dict = field(default_factory=dict)  # tool-specific details shown in the preview
     blockers: list[str] = field(default_factory=list)  # tool-level reasons this row can't be applied
     group: str = ""                           # e.g. an event folder, for group-level ticking
+    action: str = "move"                      # "move", or "trash" (dst == src; goes to its drive's Trash)
 
     @property
     def cross_drive(self) -> bool:
@@ -58,6 +59,9 @@ class Plan:
     kind: str     # "move", "rename", "sort", ...
     title: str
     moves: list[FileMove] = field(default_factory=list)
+    # Folders to remove after the batch IF they are then empty (os.rmdir; undo recreates them).
+    cleanup_dirs: list[str] = field(default_factory=list)
+    meta: dict = field(default_factory=dict)  # tool-specific state (e.g. to rebuild the plan)
 
     def active(self) -> list[FileMove]:
         return [m for m in self.moves if m.checked and m.ok]
@@ -138,6 +142,8 @@ def validate(plan: Plan, free_space: Callable[[Drive], int | None] = lambda d: d
             m.problems.append("Changed since the preview was made; refresh")
             continue
         m.size, m.mtime_ns = st.st_size, st.st_mtime_ns
+        if m.action == "trash":
+            continue
         if m.src == m.dst:
             m.problems.append("Already in place")
             continue
@@ -160,7 +166,7 @@ def validate(plan: Plan, free_space: Callable[[Drive], int | None] = lambda d: d
     sources = {(m.src_drive.uuid, m.src) for m in plan.moves if m.checked}
     seen: dict[tuple[str, str], FileMove] = {}
     for m in plan.moves:
-        if not (m.checked and m.ok):
+        if not (m.checked and m.ok) or m.action == "trash":
             continue
         k = full_key(m)
         if k in seen:

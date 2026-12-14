@@ -42,6 +42,11 @@ def cached_poster(poster_path: str | None) -> str | None:
     return str(local) if local.exists() else None
 
 
+def _poster_of(m: FileMove) -> str | None:
+    match = m.info.get("match")
+    return match.poster_file if match else None
+
+
 def details(m: FileMove) -> str:
     text = m.info.get("details") or ""
     if m.info.get("unsure"):
@@ -198,15 +203,32 @@ class RenamerView(QWidget):
         top.addStretch(1)
         self.status = QLabel()
         self.status.setWordWrap(True)
+        self.opt_subs = QCheckBox("Move subtitles with their videos")
+        self.opt_subs.setChecked(config.move_subtitles)
+        self.opt_dirs = QCheckBox("Remove folders left empty")
+        self.opt_dirs.setChecked(config.remove_empty_folders)
+        self.opt_dirs.setToolTip("Only folders that end up completely empty. Undo puts them back.")
+        self.opt_junk = QCheckBox("Clean up junk (.nfo, .txt, .url, .exe, sample clips) → Trash")
+        self.opt_junk.setChecked(config.clean_junk)
+        self.opt_junk.setToolTip("Only inside folders that hold nothing but the movie or show being moved. "
+                                 "Junk goes to the drive's Trash and comes back with Undo.")
+        for box in (self.opt_subs, self.opt_dirs, self.opt_junk):
+            box.toggled.connect(self._options_changed)
+        opts = QHBoxLayout()
+        opts.addWidget(self.opt_subs)
+        opts.addWidget(self.opt_dirs)
+        opts.addWidget(self.opt_junk)
+        opts.addStretch(1)
 
         self.preview = PreviewTable(details=details, apply_label="Rename && move",
-                                    thumbnail=lambda m: poster_pixmap(m.info.get("poster_file")), row_height=52)
+                                    thumbnail=lambda m: poster_pixmap(_poster_of(m)), row_height=52)
         self.preview.apply_requested.connect(self.apply)
         self.preview.view.doubleClicked.connect(lambda *_: self.change_match())
 
         lay = QVBoxLayout(self)
         lay.addWidget(intro)
         lay.addLayout(top)
+        lay.addLayout(opts)
         lay.addWidget(self.status)
         lay.addWidget(self.preview, 1)
 
@@ -244,10 +266,17 @@ class RenamerView(QWidget):
     def _found(self, plan: Plan, found, warning: str) -> None:
         self._busy(False)
         self.preview.set_plan(plan)
-        n = len(plan.moves)
-        sure = len(plan.active())
-        unsure = sum(1 for m in plan.moves if m.info.get("unsure"))
+        videos = [m for m in plan.moves if "item" in m.info and not m.info.get("junk")]
+        n = len(videos)
+        sure = sum(1 for m in videos if m.checked and m.ok)
+        unsure = sum(1 for m in videos if m.info.get("unsure"))
         msg = f"Found {n} movie/TV file{'s' if n != 1 else ''}: {sure} ready, {unsure} unsure."
+        subs = sum(1 for m in plan.moves if "subtitle_of" in m.info)
+        if subs:
+            msg += f" {subs} subtitle file{'s' if subs != 1 else ''} go{'es' if subs == 1 else ''} with them."
+        junk = sum(1 for m in plan.moves if m.info.get("junk"))
+        if junk:
+            msg += f" {junk} junk file{'s' if junk != 1 else ''} to the Trash."
         if found.personal:
             k = len(found.personal)
             msg += f" {k} phone/camera video{' was' if k == 1 else 's were'} left for the photo sorter."
@@ -257,6 +286,18 @@ class RenamerView(QWidget):
             msg += " Some drives have no library folder yet: set one in Settings."
         self.status.setText(msg)
         self.preview.apply_btn.setEnabled(bool(plan.active()))
+
+    def _options_changed(self) -> None:
+        self.config.move_subtitles = self.opt_subs.isChecked()
+        self.config.remove_empty_folders = self.opt_dirs.isChecked()
+        self.config.clean_junk = self.opt_junk.isChecked()
+        self.config.save()
+        model = self.preview.model
+        if model is None or not model.plan.meta.get("items"):
+            return
+        renamer.rebuild(model.plan, self.drives_panel.drives, self.config)
+        self.preview.set_plan(model.plan)
+        self.status.setText("Preview updated.")
 
     def change_match(self) -> None:
         row = self.preview.current_row()
@@ -280,9 +321,9 @@ class RenamerView(QWidget):
         try:
             t = tmdb_mod.client_for(self.config)
             try:
+                dlg.chosen.poster_file = t.poster(dlg.chosen.poster_path)
                 rows = renamer.rematch(plan, row, dlg.chosen, t, self.drives_panel.drives, self.config,
                                        whole_show=dlg.whole_show.isChecked())
-                poster = t.poster(dlg.chosen.poster_path)
             finally:
                 t.close()
         except TMDBError as exc:
@@ -290,13 +331,11 @@ class RenamerView(QWidget):
             QMessageBox.warning(self, "TMDB", str(exc))
             return
         QGuiApplication.restoreOverrideCursor()
-        for r in rows:
-            plan.moves[r].info["poster_file"] = poster
-        self.preview.model.refresh()
-        self.preview._update_summary()
-        self.status.setText(f"Updated {len(rows)} row{'s' if len(rows) != 1 else ''}.")
+        self.preview.set_plan(plan)
+        self.status.setText(f"Updated {len(rows)} file{'s' if len(rows) != 1 else ''}.")
 
     def apply(self, plan: Plan) -> None:
+        renamer.prepare_apply(plan)
         active = plan.active()
         n = len(active)
         folders = source_folders(active)
@@ -320,7 +359,13 @@ class RenamerView(QWidget):
 
     def _applied(self, report) -> None:
         self._busy(False)
-        msg = f"Renamed {report.done} file{'s' if report.done != 1 else ''}. Undo any time from History."
+        moved = report.done - len(report.trashed)
+        msg = f"Renamed {moved} file{'s' if moved != 1 else ''}"
+        if report.trashed:
+            msg += f", {len(report.trashed)} junk file{'s' if len(report.trashed) != 1 else ''} to the Trash"
+        if report.removed_dirs:
+            msg += f", {len(report.removed_dirs)} empty folder{'s' if len(report.removed_dirs) != 1 else ''} removed"
+        msg += ". Undo any time from History."
         if report.failed:
             msg += f" {len(report.failed)} left alone: " + "; ".join(
                 f"{p.split('/')[-1]}: {why}" for p, why in report.failed[:5])

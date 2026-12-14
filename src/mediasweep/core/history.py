@@ -63,7 +63,8 @@ EXTRA_COLUMNS = {
 # op status values
 PENDING, DONE, FAILED, SKIPPED, RESTORED = "pending", "done", "failed", "skipped", "restored"
 UNDONE = RESTORED  # one word for "put back", whatever the operation was
-# op kinds: "trash", "move" (same drive), "copy_move" (other drive: copy, verify, trash original), "mkdir"
+# op kinds: "trash", "move" (same drive), "copy_move" (other drive: copy, verify, trash original), "mkdir",
+# "rmdir" (an empty folder the batch left behind; undo recreates it)
 
 
 @dataclass
@@ -227,7 +228,7 @@ class History:
 
     def batches(self, batch_id: int | None = None) -> list[Batch]:
         sql = """SELECT b.id, b.kind, b.title, b.created, b.finished, b.status, b.log_path,
-                        COALESCE(SUM(CASE WHEN o.status IN ('done','restored') AND o.op != 'mkdir' THEN 1 END), 0),
+                        COALESCE(SUM(CASE WHEN o.status IN ('done','restored') AND o.op NOT IN ('mkdir', 'rmdir') THEN 1 END), 0),
                         COALESCE(SUM(CASE WHEN o.status='done' THEN o.freed END), 0)
                  FROM batches b LEFT JOIN ops o ON o.batch_id = b.id"""
         args: tuple = ()

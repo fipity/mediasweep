@@ -37,7 +37,7 @@ def test_find_preview_and_apply(qtbot, setup, monkeypatch):
     assert len(plan.moves) == 3
     assert "2 ready, 1 unsure" in v.status.text()
     matrix = next(m for m in plan.moves if "Matrix" in m.src)
-    assert matrix.info.get("poster_file")  # poster fetched from the (fake) TMDB
+    assert matrix.info["match"].poster_file  # poster fetched from the (fake) TMDB
     assert v.preview.model.data(v.preview.model.index(plan.moves.index(matrix), 0), 1) is not None  # decoration
 
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
@@ -85,3 +85,28 @@ def test_settings_save_and_test_key(qtbot, monkeypatch, tmp_path):
     dlg._save()
     again = Config.load()
     assert again.tmdb_api_key == "goodkey" and again.library_roots == {"USB-1": "Media"}
+
+
+def test_options_rebuild_preview_and_apply_summary(qtbot, tmp_path, monkeypatch):
+    d = make_drive(tmp_path / "disk", "DISK-1", label="Media")
+    rel = tmp_path / "disk" / "dl" / "The.Matrix.1999.1080p"
+    write(rel / "The.Matrix.1999.1080p.mkv", "m")
+    write(rel / "The.Matrix.1999.1080p.en.srt", "s")
+    write(rel / "info.nfo", "n")
+    cfg = Config(tmdb_api_key="goodkey", library_roots={"DISK-1": "Library"})
+    v = RenamerView(Panel([d], [str(tmp_path / "disk" / "dl")]), cfg, open_settings=lambda: None)
+    qtbot.addWidget(v)
+    assert not v.opt_junk.isChecked() and v.opt_subs.isChecked() and v.opt_dirs.isChecked()
+    v.find()
+    qtbot.waitUntil(lambda: v.preview.model is not None, timeout=10000)
+    assert "1 subtitle file goes with them" in v.status.text()
+    assert not any(m.action == "trash" for m in v.preview.model.plan.moves)
+    v.opt_junk.setChecked(True)
+    assert Config.load().clean_junk is True
+    assert sum(m.action == "trash" for m in v.preview.model.plan.moves) == 1
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
+    with qtbot.waitSignal(v.applied, timeout=10000):
+        v.preview.apply_btn.click()
+    assert "Renamed 2 files, 1 junk file to the Trash, 1 empty folder removed" in v.status.text()
+    assert (tmp_path / "disk" / "Library" / "Movies" / "The Matrix (1999)" / "The Matrix (1999).en.srt").exists()
+    assert not rel.exists()

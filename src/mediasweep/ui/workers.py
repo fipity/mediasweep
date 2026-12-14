@@ -162,12 +162,14 @@ class RenamerJob(QRunnable):
                 for i in found.items:
                     if i.match is None and not i.error:
                         i.error = warning
-            plan = renamer.build_plan(found.items, self.drives, self.config)
             if tmdb:
-                for m in plan.moves:
-                    match = m.info.get("match")
-                    if match and match.poster_path:
-                        m.info["poster_file"] = tmdb.poster(match.poster_path)
+                for i in found.items:
+                    if i.match and i.match.poster_path:
+                        i.match.poster_file = tmdb.poster(i.match.poster_path)
+                    for c in i.candidates:
+                        if c.poster_path and c.poster_path == (i.match.poster_path if i.match else None):
+                            c.poster_file = i.match.poster_file
+            plan = renamer.build_plan(found.items, self.drives, self.config, found)
             self.signals.finished.emit(plan, found, warning)
         except Cancelled:
             self.signals.cancelled.emit()

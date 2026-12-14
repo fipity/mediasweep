@@ -58,8 +58,12 @@ src/mediasweep/
                          uses (conftest swaps it for tests/fake_tmdb.py)
     media/match.py       confidence 0-100 (title similarity 70% + year 30%, +5 origin country, -15 if two
                          near-equal candidates); SURE=75 -> ticked
+    media/extras.py      subtitles (find_subtitles: next to / Subs/ / Subs/<stem>/; tags_from -> lang/forced/sdh;
+                         name_subtitles -> Stem[.N].lang[.forced][.sdh].ext), is_junk, release_folders
     media/renamer.py     find_videos, lookup (one search per show), build_plan (into the file's own drive's
-                         library root; FileMove.blockers for tool-level problems), rematch (whole show)
+                         library root; FileMove.blockers for tool-level problems; subtitle rows info.subtitle_of;
+                         junk rows action="trash" info.release_dir; plan.cleanup_dirs), prepare_apply (drop
+                         extras whose video isn't going), rebuild (keeps ticks), rematch (whole show), protected_dirs
     history.py           history.db (batches, ops: pending->done/failed/skipped/restored, paths relative
                          to drive UUID) + plain-text logs/; write-ahead so crashes can be reconciled
   ui/                    PySide6 only
@@ -98,7 +102,8 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
   root (`scanner.excludes_for_root`), so an explicitly chosen folder is always scanned.
 - Tests never touch the real Trash: conftest points XDG_DATA_HOME at a temp dir.
   `fake_topdirs(*roots)` makes temp folders behave as separate filesystems for Trasher.
-- Op kinds in history: trash, move (same drive), copy_move (other drive), mkdir. Paths are stored
+- Op kinds in history: trash, move (same drive), copy_move (other drive), mkdir, rmdir (a folder the batch
+  left empty; undo recreates it). A FileMove with action="trash" goes to its drive's Trash inside any Plan. Paths are stored
   relative to their drive; copy_move also stores dst_drive_uuid and trash_rel (original's Trash spot).
 - New tools should: build a Plan with make_move -> validate -> show PreviewTable -> ApplyJob ->
   reload History. Never call os.rename/shutil.move directly.
@@ -141,6 +146,14 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - **Phase 4 done**: guessit parsing + camera-video detection, TMDB client (cache, posters, Bearer or
   api_key), confidence matching, Plex/Jellyfin names, per-drive library roots, Movies & TV tab, Change
   match dialog (whole show), Settings dialog, TMDB attribution in About and README. 133 tests + 6 fs.
-- **Next: Phase 5**: subtitles (.srt/.ass/.sub/.idx, language tags like `.en.srt`/`.eng.forced.srt`)
-  move with their video; tidy empty/left-over release folders; optional junk clean-up (samples,
-  .nfo/.txt/.url/.exe, "RARBG.txt"...) OFF by default, junk goes to Trash through the executor.
+- **Phase 4 fixes after first real run**: `.ts` needs MPEG-TS sync bytes (TypeScript isn't video), renamer
+  skips hidden folders/~/snap/node_modules, year-less movie guesses never auto-ticked, confirm dialog lists
+  source folders (No is default). Qt signals carrying byte counts use `object` (Qt int is 32-bit).
+- **Phase 5 done**: subtitles follow their video, empty release folders removed (rmdir op), opt-in junk
+  clean-up to Trash (only in release folders). Options on the Movies & TV tab, saved in config.
+  153 tests + 6 fs.
+- **Next: Phase 6a, photo & video sorter**: dates (EXIF via exiftool -json batch, video QuickTime dates
+  UTC->local, filename patterns, mtime; "guessed" flags), RAW+JPEG / sidecar (.xmp/.aae) / Live Photo
+  pairing, events split by time gap OR GPS distance from a running centre (bad fixes ignored, no-GPS files
+  borrow the event's place), home-area rule for multi-day joins, offline geocoder (ABS SAL + GeoNames,
+  downloaded once), burst _01 suffixes, sliders for gap/distance, preview via PreviewTable grouped by event.
