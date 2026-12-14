@@ -18,6 +18,8 @@ def isolated_dirs(tmp_path, monkeypatch):
         monkeypatch.setenv(f"MEDIASWEEP_{name}_DIR", str(d))
     # The real home Trash must never be touched: point XDG_DATA_HOME at a temp dir.
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "_xdg_data"))
+    # ... nor see a real phone plugged into this computer.
+    monkeypatch.setenv("MEDIASWEEP_GVFS_DIR", str(tmp_path / "_gvfs"))
     monkeypatch.delenv("TMDB_API_KEY", raising=False)
     for k in ("OPENSUBTITLES_API_KEY", "OPENSUBTITLES_USERNAME", "OPENSUBTITLES_PASSWORD"):
         monkeypatch.delenv(k, raising=False)

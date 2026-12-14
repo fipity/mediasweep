@@ -251,3 +251,10 @@ class History:
 
     def running_batches(self) -> list[int]:
         return [r[0] for r in self.conn.execute("SELECT id FROM batches WHERE status='running'")]
+
+    def copied_from(self, drive_uuid: str) -> dict[tuple[str, int], float]:
+        """Files already copied off a drive (phone imports that weren't undone):
+        (path relative to that drive, size) -> when, as a Unix time."""
+        cur = self.conn.execute("SELECT src_rel, size, MAX(updated) FROM ops WHERE op='copy' AND status='done' "
+                                "AND drive_uuid=? GROUP BY src_rel, size", (drive_uuid,))
+        return {(rel, size): when or 0.0 for rel, size, when in cur.fetchall()}

@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 
 from ..drives import Drive
 from ..fsnames import family, safe_name
+from ..phones import is_phone
 from ..media.parse import is_personal_video
 from ..media.renamer import skip_for_renamer
 from ..plan import Plan, make_move, validate
@@ -136,6 +137,21 @@ def mark_duplicates(found: PhotoScan, library: str | None, drives: list[Drive], 
     return marked
 
 
+def mark_imported(found: PhotoScan, phone: Drive, copied: dict[tuple[str, int], float]) -> int:
+    """Items copied off this phone in an earlier import (same path and size, not undone since):
+    they stay unticked, so photos you've since deleted from the library don't come back.
+    `copied` is History.copied_from(phone.uuid). Returns how many were marked."""
+    from datetime import datetime
+
+    marked = 0
+    for it in found.items:
+        e = found.entries.get(it.path)
+        when = copied.get((os.path.relpath(it.path, phone.mountpoint), e.size if e else -1))
+        it.imported_on = f"{datetime.fromtimestamp(when):%Y-%m-%d}" if when is not None else ""
+        marked += bool(it.imported_on)
+    return marked
+
+
 def _details(item: Item, role: str) -> str:
     if role == "raw":
         return "RAW (goes with its JPEG)"
@@ -156,6 +172,8 @@ def _details(item: Item, role: str) -> str:
         bits.append("no GPS")
     if item.source == MTIME:
         bits.append("check it, then tick")
+    if item.imported_on:
+        bits.append(f"imported on {item.imported_on}: tick to import it again")
     return " · ".join(bits)
 
 
@@ -190,16 +208,18 @@ def build_sort_plan(events: list[Event], library: str, drives: list[Drive]) -> P
                 ext = os.path.splitext(mem.path)[1].lower()
                 name = base + (mem.sidecar_of_ext if mem.role == "sidecar" else "") + ext
                 fm = make_move(mem.path, os.path.join(folder, safe_name(name, fam)), drives)
+                if is_phone(fm.src_drive):
+                    fm.action = "copy"  # the phone itself is never changed
                 fm.group = str(index[id(ev)])  # one group per event (events may share a folder)
                 if it.duplicate_of:
                     where = ("already in your library" if library and it.duplicate_of.startswith(library + "/")
-                             else "sorted once")
+                             else "imported once" if fm.action == "copy" else "sorted once")
                     fm.blockers = [f"Exact copy of {os.path.basename(it.duplicate_of)} ({where})"]
                 fm.info = {"item": it, "event": ev, "folder": rel, "role": mem.role,
                            "details": _details(it, mem.role),
                            "main_src": it.path, "thumb": mem.path if mem.role != "sidecar" else None,
                            "unsure": it.source == MTIME}
-                fm.checked = it.source != MTIME and not fm.blockers
+                fm.checked = it.source != MTIME and not fm.blockers and not it.imported_on
                 plan.moves.append(fm)
     plan.moves.sort(key=lambda m: (m.info["item"].taken, m.info["main_src"], m.info["role"] != "main"))
     return validate(plan)

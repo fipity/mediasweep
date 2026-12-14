@@ -3,6 +3,8 @@
 - Videos: one frame (10 % in, at most 60 s) grabbed with ffmpeg.
 - RAW photos (.dng, .cr2, .nef, ...): the JPEG preview the camera embedded, via exiftool.
 - HEIC: decoded with Pillow through pillow-heif (bundled; see enable_heif).
+- Ordinary photos, only when asked (files on a phone: reading them over USB is slow, so it
+  happens off the UI thread and is cached like the rest).
 
 Read-only for the source file: ffmpeg/exiftool only read it, and every thumbnail is
 written into ~/.cache/mediasweep/thumbs, never next to the file. Cached by path,
@@ -71,7 +73,7 @@ def make(path: str) -> str | None:
         elif ext in HEIC_EXTS:
             ok = _heic(path, tmp)
         else:
-            ok = False
+            ok = _image(path, tmp)
     except (OSError, subprocess.SubprocessError, ValueError):
         ok = False
     if ok and os.path.exists(tmp) and os.path.getsize(tmp):
@@ -156,6 +158,20 @@ def _heic(path: str, out: str) -> bool:
         im = ImageOps.exif_transpose(im)
         im.thumbnail((HEIGHT * 3, HEIGHT))
         im.convert("RGB").save(out, "JPEG", quality=85)
+    return True
+
+
+def _image(path: str, out: str) -> bool:
+    from PIL import Image, ImageOps
+
+    try:
+        with Image.open(path) as im:
+            im.draft("RGB", (HEIGHT * 3, HEIGHT))  # JPEG: decode at a fraction of the size
+            im = ImageOps.exif_transpose(im)
+            im.thumbnail((HEIGHT * 3, HEIGHT))
+            im.convert("RGB").save(out, "JPEG", quality=85)
+    except Image.DecompressionBombError:
+        return False
     return True
 
 

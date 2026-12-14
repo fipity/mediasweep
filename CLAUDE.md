@@ -17,6 +17,7 @@ source of truth; this file summarises them.
 - **Never trash the last copy.** Enforced in core (`core/dupes/rules.py:
   validate_selection`), not just the UI. A kept copy must be on a connected drive.
 - Symlinks are never followed; hard links are never duplicates.
+- **Phones are copy-only.** Nothing on a phone is moved, renamed, trashed or written (MTP has no Trash).
 - GPS coordinates never leave the machine. Map tiles are opt-in and off by default.
 - Network: TMDB, OpenSubtitles.com (only from Add subtitles…; owner approved 2026-12-14) and opt-in map
   tiles. Nothing else. OpenSubtitles gets languages, title/year or TMDB id, S/E and the moviehash only.
@@ -65,6 +66,10 @@ src/mediasweep/
                          undo_batch (reverse order, all op kinds incl. trash and remux), recover_interrupted
                          (all op kinds), find_in_trash
     movetool.py          build_move_plan for Tools > Move files to a folder
+    phones.py            Android/MTP (and PTP camera) phones via gvfs folders (/run/user/<uid>/gvfs/mtp:host=...,
+                         MEDIASWEEP_GVFS_DIR for tests): list_phones -> Phone(drive fstype "mtp"/"ptp", uuid
+                         "phone:<host>", storages, media_roots DCIM/Pictures/Movies). Copy-only source: plan.validate
+                         and executor refuse anything but action="copy" from a phone and any write to one
     media/parse.py       guessit -> MediaGuess(kind movie/episode/personal, title, year, season, episodes,
                          part, country, is_sample); is_personal_video (VID_/PXL_/GOPR/dates -> photo sorter)
     media/naming.py      MediaMatch; library_relpath (Plex/Jellyfin, every part through fsnames.safe_name)
@@ -75,7 +80,8 @@ src/mediasweep/
                          near-equal candidates); SURE=75 -> ticked
     media/extras.py      subtitles (find_subtitles: next to / Subs/ / Subs/<stem>/; tags_from -> lang/forced/sdh;
                          name_subtitles -> Stem[.N].lang[.forced][.sdh].ext), is_junk, release_folders
-    media/thumbs.py      thumbnails Qt can't make: video frame (ffmpeg), RAW embedded preview (exiftool),
+    media/thumbs.py      thumbnails Qt can't make (and ordinary photos on a phone, off the UI thread): video
+                         frame (ffmpeg), RAW embedded preview (exiftool),
                          HEIC (pillow-heif, enable_heif() registers it once); cache/thumbs keyed by path+size+mtime (empty file =
                          failed); probe() = ffprobe width/height/duration (versions.probe prefers it)
     media/opensubs.py    OpenSubtitles.com REST v1 client (Api-Key + "mediasweep vX" UA; login -> 24 h token cached
@@ -106,7 +112,9 @@ src/mediasweep/
     photos/sorter.py     find_media (skips hidden/snap/code projects/library; videos only if camera-like),
                          mark_duplicates (exact copies of the library or earlier batch items -> blockers),
                          build_sort_plan (Year/YYYY-MM-DD Place/stamp[_NN].ext, group = event index,
-                         info.folder = event folder), prepare_apply (companions follow their main file)
+                         info.folder = event folder; rows from a phone get action="copy"), mark_imported
+                         (History.copied_from: imported before and not undone -> unticked), prepare_apply
+                         (companions follow their main file)
     eta.py               Eta: time left from the rate over the last 20 s (smoothed rate), silent for 3 s / under 1 %,
                          new phase resets, pause()/resume(); describe() -> "about 4 min left · done around 14:32".
                          Progress has done/total (0 = unknown); exact search = "Quick check" (files) then
@@ -179,7 +187,8 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
   root (`scanner.excludes_for_root`), so an explicitly chosen folder is always scanned.
 - Tests never touch the real Trash: conftest points XDG_DATA_HOME at a temp dir.
   `fake_topdirs(*roots)` makes temp folders behave as separate filesystems for Trasher.
-- Op kinds in history: trash, move (same drive), copy_move (other drive), remux (subtitles embedded; dst_size =
+- Op kinds in history: trash, move (same drive), copy_move (other drive), copy (phone import: verified copy,
+  original untouched; undo trashes the copy and needs only the library drive), remux (subtitles embedded; dst_size =
   new file's size, trash_rel = original), mkdir, rmdir (a folder the batch
   left empty; undo recreates it). A FileMove with action="trash" goes to its drive's Trash inside any Plan. Paths are stored
   relative to their drive; copy_move also stores dst_drive_uuid and trash_rel (original's Trash spot).
@@ -266,3 +275,6 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - **Area names (0.3.7)**: Settings › Area names groups places under your own name (island, park, region);
   config.area_names. 243 tests + 6 fs.
 - **CI + releases**: GitHub Actions tests every push; tags publish the .deb as a GitHub Release.
+- **Phone import (0.4.0)**: Photos & Videos > Import from phone… (gvfs MTP/PTP, copy-only, earlier imports and
+  library copies skipped, phone thumbnails made in the background). 252 tests + 6 fs. Not yet tried with a real
+  phone.

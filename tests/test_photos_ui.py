@@ -123,6 +123,55 @@ def test_duplicates_left_alone_and_map(qtbot, tmp_path, monkeypatch):
     assert ev_mod.EventEdits().names == {}
 
 
+def test_import_from_phone(qtbot, tmp_path, monkeypatch):
+    import os
+
+    monkeypatch.setattr(metadata, "exiftool_path", lambda: None)  # dates from file names only
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
+    lib_root = tmp_path / "disk"
+    d = make_drive(lib_root, "DISK-1", label="Photos")
+    cfg = Config(photo_library_drive="DISK-1", photo_library_rel="Library")
+    v = PhotosView(Panel([d], []), cfg, open_settings=lambda: None)
+    qtbot.addWidget(v)
+    v.import_phone()
+    assert "No phone found" in v.status.text()
+    phone = tmp_path / "_gvfs" / "mtp:host=Google_Pixel_8_1A2B3C4D5E"   # conftest's fake gvfs folder
+    phone.mkdir(parents=True)
+    v.import_phone()
+    assert "Google Pixel 8 is connected but shows no storage" in v.status.text()
+    camera = phone / "Internal shared storage" / "DCIM" / "Camera"
+    _jpeg(camera / "PXL_20240105_101112.jpg", "red")
+    _jpeg(camera / "PXL_20240105_121112.jpg", "green")
+
+    def run_import():
+        v.import_phone()
+        qtbot.waitUntil(lambda: v.preview.model is not None and v.found is not None, timeout=10000)
+        return {os.path.basename(m.src): m for m in v.preview.model.plan.moves}
+
+    rows = run_import()
+    assert v.preview.apply_btn.text() == "Import"
+    assert all(m.action == "copy" and m.checked and m.ok for m in rows.values())
+    assert v.status.text().startswith("On Google Pixel 8: 2 photos/videos")
+    with qtbot.waitSignal(v.applied, timeout=10000):
+        v.preview.apply_btn.click()
+    day = lib_root / "Library" / "2024" / "2024-01-05"
+    assert sorted(os.listdir(day)) == ["2024-01-05_10-11-12.jpg", "2024-01-05_12-11-12.jpg"]
+    assert sorted(os.listdir(camera)) == ["PXL_20240105_101112.jpg", "PXL_20240105_121112.jpg"]  # phone untouched
+    assert "Imported 2 files from Google Pixel 8; the phone wasn't changed" in v.status.text()
+    assert v.preview.apply_btn.text() == "Sort" and v.phone is None
+
+    # Next time: both are already in the library (same bytes), so nothing is ticked.
+    rows = run_import()
+    assert all(not m.checked and "already in your library" in m.problems[0] for m in rows.values())
+    assert "2 are already in your library" in v.status.text()
+    # Deleted one from the library since? It was imported before, so it stays unticked (tick to bring it back).
+    (day / "2024-01-05_10-11-12.jpg").unlink()
+    rows = run_import()
+    m = rows["PXL_20240105_101112.jpg"]
+    assert not m.checked and m.ok and "imported on" in m.info["details"]
+    assert "1 was imported before and is left unticked" in v.status.text()
+
+
 class _FakePlaces:
     ready = True
 

@@ -205,15 +205,16 @@ class PhotoScanSignals(QObject):
 class PhotoScanJob(QRunnable):
     """Find photos/videos and read their dates and GPS (read-only)."""
 
-    def __init__(self, roots, drives, config, library: str | None, control: ScanControl):
+    def __init__(self, roots, drives, config, library: str | None, control: ScanControl, phone=None):
         super().__init__()
         self.setAutoDelete(True)
         self.roots, self.drives, self.config, self.library, self.control = roots, drives, config, library, control
+        self.phone = phone  # a phones.Phone: import (copy) from it; drives must include phone.drive
         self.signals = PhotoScanSignals()
 
     def run(self) -> None:
         from ..core.photos.metadata import MetaReader
-        from ..core.photos.sorter import find_media, mark_duplicates
+        from ..core.photos.sorter import find_media, mark_duplicates, mark_imported
 
         reader = MetaReader()
         cache = None
@@ -222,10 +223,16 @@ class PhotoScanJob(QRunnable):
                 self.roots, self.drives, reader, self.config.excluded, self.library, self.control,
                 lambda p: self.signals.progress.emit("Looking for photos & videos", p.files, 0, p.current),
                 lambda i, n: self.signals.progress.emit("Reading dates and GPS", i, n, ""))
-            if self.config.photo_skip_duplicates and res.items:
+            if (self.config.photo_skip_duplicates or self.phone) and res.items:
                 cache = HashCache()
                 mark_duplicates(res, self.library, self.drives, cache, self.control,
                                 lambda p: self.signals.progress.emit("Checking for duplicates", p.files, 0, p.current))
+            if self.phone and res.items:
+                history = History()
+                try:
+                    mark_imported(res, self.phone.drive, history.copied_from(self.phone.drive.uuid))
+                finally:
+                    history.close()
             self.signals.finished.emit(res)
         except Cancelled:
             self.signals.cancelled.emit()

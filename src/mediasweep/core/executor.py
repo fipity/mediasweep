@@ -12,6 +12,8 @@ marked done/failed. Guarantees:
   with os.rmdir (which refuses non-empty folders): ones mediasweep created, and
   ones a batch left empty (plan.cleanup_dirs, logged as "rmdir", undo recreates).
 - Files a plan marks action="trash" go to their own drive's Trash (undoable).
+- action="copy" (phone import): verified copy into place; the original is never touched (a phone
+  has no Trash). Undo puts the copy in its drive's Trash. A phone is never anything but copied from.
 - action="remux" (subtitles embedded): ffmpeg writes a new file under a temporary name in the
   same folder -> fsync -> verified with ffprobe -> the ORIGINAL goes to its drive's Trash -> the
   new file takes its name. Undo puts the new file in the Trash and restores the original.
@@ -28,6 +30,7 @@ from dataclasses import dataclass, field
 from .drives import Drive
 from .fsnames import family, name_key
 from .fsops import copy_verified, fsync_dir, hash_file, rename_noreplace
+from .phones import is_phone
 from .history import DONE, FAILED, PENDING, RESTORED, SKIPPED, History, Op
 from .plan import FileMove, Plan, _Listing
 from .scanner import Cancelled, ScanControl
@@ -92,7 +95,8 @@ def apply_plan(plan: Plan, history: History, trasher: Trasher | None = None,
                 control.checkpoint()  # honour a Cancel pressed while the last file was moving
             reason = _precheck(m)
             if reason:
-                op = history.add_op(batch, next_seq(), "trash" if m.action == "trash" else "move",
+                kind = {"trash": "trash", "copy": "copy"}.get(m.action, "move")
+                op = history.add_op(batch, next_seq(), kind,
                                     m.src_drive.uuid, m.src_drive.display_name,
                                     m.src_rel, m.size, dst_rel=m.dst_rel, dst_drive_uuid=m.dst_drive.uuid,
                                     dst_drive_label=m.dst_drive.display_name)
@@ -111,7 +115,9 @@ def apply_plan(plan: Plan, history: History, trasher: Trasher | None = None,
                     report.moved[m.src] = m.dst
                     continue
                 _make_parents(m, history, batch, next_seq)
-                if m.cross_drive:
+                if m.action == "copy":
+                    _copy(m, history, batch, next_seq(), control, hasher)
+                elif m.cross_drive:
                     note = _copy_move(m, history, batch, next_seq(), trasher, control, hasher)
                     if note:
                         report.notes.append((m.src, note))
@@ -178,6 +184,10 @@ def _precheck(m: FileMove) -> str | None:
         return "Not a regular file"
     if st.st_size != m.size or st.st_mtime_ns != m.mtime_ns:
         return "Changed since the preview was made"
+    if is_phone(m.src_drive) and m.action != "copy":
+        return "Files on a phone are only ever copied, never moved or deleted"
+    if is_phone(m.dst_drive):
+        return "mediasweep doesn't write to phones"
     if m.action == "trash":
         return None
     fam = family(m.dst_drive.fstype)
@@ -262,6 +272,28 @@ def _copy_move(m: FileMove, history: History, batch: int, seq: int, trasher: Tra
     return None
 
 
+def _copy(m: FileMove, history: History, batch: int, seq: int, control: ScanControl, hasher) -> None:
+    """Copy to a temporary name, verify, rename into place. The original stays as it is."""
+    op = history.add_op(batch, seq, "copy", m.src_drive.uuid, m.src_drive.display_name, m.src_rel, m.size,
+                        dst_rel=m.dst_rel, dst_drive_uuid=m.dst_drive.uuid, dst_drive_label=m.dst_drive.display_name)
+    tmp = os.path.join(os.path.dirname(m.dst), f"{PARTIAL_PREFIX}{op}")
+    try:
+        digest = copy_verified(m.src, tmp, checkpoint=control.checkpoint, hasher=hasher)
+        try:
+            rename_noreplace(tmp, m.dst)
+        except OSError:
+            os.unlink(tmp)  # our own verified copy that couldn't take its name
+            raise
+        fsync_dir(os.path.dirname(m.dst))
+    except Cancelled:
+        history.finish_op(op, FAILED, error="Cancelled before the copy finished")
+        raise
+    except OSError as exc:
+        history.finish_op(op, FAILED, error=exc.strerror or str(exc))
+        raise
+    history.finish_op(op, DONE, mtime_ns=os.lstat(m.dst).st_mtime_ns, hash=digest)
+
+
 def _remux(m: FileMove, history: History, batch: int, seq: int, trasher: Trasher, control: ScanControl) -> None:
     from .media import embed
 
@@ -339,6 +371,20 @@ def undo_batch(history: History, batch_id: int, drives: list[Drive], trasher: Tr
             _undo_rmdir(op, by_uuid, history)
             continue
         if op_ids is not None and op.id not in op_ids:
+            continue
+        if op.op == "copy":  # only the copy is undone; the phone needn't be connected
+            if op.target_drive not in by_uuid:
+                report.problems.append((op.src_rel, f"Plug in {op.dst_drive_label or op.target_drive} first"))
+                continue
+            copy = os.path.join(by_uuid[op.target_drive].mountpoint, op.dst_rel or "")
+            try:
+                _check_unchanged(copy, op)
+                trasher.trash(copy)  # to its drive's Trash, not deleted
+            except OSError as exc:
+                report.problems.append((copy, exc.strerror or str(exc)))
+                continue
+            history.set_op_status(op.id, RESTORED)
+            report.undone += 1
             continue
         missing = [u for u in {op.drive_uuid, op.target_drive} if u not in by_uuid]
         if missing:
@@ -452,6 +498,19 @@ def recover_interrupted(history: History, drives: list[Drive], trasher: Trasher 
     fixed = 0
     for op in history.pending_ops():
         src_drive, dst_drive = by_uuid.get(op.drive_uuid), by_uuid.get(op.target_drive)
+        if op.op == "copy" and dst_drive is not None:
+            target = os.path.join(dst_drive.mountpoint, op.dst_rel or "")
+            partial = os.path.join(os.path.dirname(target), f"{PARTIAL_PREFIX}{op.id}")
+            if os.path.lexists(partial):
+                os.unlink(partial)  # our own unverified partial copy
+                history.finish_op(op.id, FAILED, error="Interrupted before the copy finished")
+            elif op.dst_rel and os.path.lexists(target):  # only renamed into place after verifying
+                history.finish_op(op.id, DONE, mtime_ns=os.lstat(target).st_mtime_ns,
+                                  error="Recovered after an interruption")
+            else:
+                history.finish_op(op.id, FAILED, error="Interrupted before it happened")
+            fixed += 1
+            continue
         if src_drive is None or dst_drive is None:
             continue  # wait until the drive is plugged in
         original = os.path.join(src_drive.mountpoint, op.src_rel)

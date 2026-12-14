@@ -56,6 +56,7 @@ class Item:
     gps_base: bool = False     # plausible and accurate enough
     drive_uuid: str = ""
     duplicate_of: str = ""     # an identical file already in the library or earlier in this batch
+    imported_on: str = ""      # phone import: copied off this phone before (YYYY-MM-DD), not undone
 
     @property
     def main(self) -> Member:

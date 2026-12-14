@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..core.config import Config
+from ..core import phones
 from ..core.drives import drive_for_path
 from ..core.photos import places as pl
 from ..core.photos import sorter
@@ -36,6 +37,8 @@ def thumbnail(m: FileMove) -> QPixmap | None:
     path = m.info.get("thumb")
     if not path:
         return None
+    if phones.is_phone(m.src_drive):  # over USB: read in the background, cached on disk
+        return loader().pixmap(path, QSize(72, 48))
     if os.path.splitext(path)[1].lower() not in _QT_READABLE:
         # videos, RAW, HEIC: made in the background; the row repaints when it's ready
         return loader().pixmap(path, QSize(72, 48)) if thumbs.needs_helper(path) else None
@@ -135,6 +138,7 @@ class PhotosView(QWidget):
         self.edits = EventEdits()
         self._events: list = []
         self.places = pl.Places()
+        self.phone: phones.Phone | None = None  # set while importing from a phone
 
         intro = QLabel("Sorts photos and phone/camera videos from the ticked drives and folders into "
                        "<i>Year/YYYY-MM-DD Place/YYYY-MM-DD_HH-MM-SS.jpg</i>. An event ends after a time gap "
@@ -143,6 +147,10 @@ class PhotosView(QWidget):
         intro.setWordWrap(True)
         self.find_btn = QPushButton("Find photos && videos")
         self.find_btn.clicked.connect(self.find)
+        self.phone_btn = QPushButton("Import from phone…")
+        self.phone_btn.setToolTip("Copy new photos and videos off an Android phone connected by USB, sorted into "
+                                  "events.\nThe phone itself is never changed.")
+        self.phone_btn.clicked.connect(self.import_phone)
         self.lib_label = QLabel()
         choose = QPushButton("Sort into…")
         choose.clicked.connect(self.choose_library)
@@ -156,7 +164,7 @@ class PhotosView(QWidget):
         self.bar.setMaximumWidth(200)
         self.bar.setVisible(False)
         top = QHBoxLayout()
-        for w in (self.find_btn, choose, self.lib_label, self.places_btn, self.stop_btn, self.bar):
+        for w in (self.find_btn, self.phone_btn, choose, self.lib_label, self.places_btn, self.stop_btn, self.bar):
             top.addWidget(w)
         top.addStretch(1)
 
@@ -311,8 +319,13 @@ class PhotosView(QWidget):
 
     # --- find, group, preview ------------------------------------------------------------
 
+    def drives(self) -> list:
+        """Known drives, plus the phone being imported from."""
+        return self.drives_panel.drives + ([self.phone.drive] if self.phone else [])
+
     def _busy(self, on: bool) -> None:
         self.find_btn.setEnabled(not on)
+        self.phone_btn.setEnabled(not on)
         self.stop_btn.setVisible(on)
         self.bar.setVisible(on)
         self.preview.apply_btn.setEnabled(not on and bool(self.preview.model and self.preview.model.plan.active()))
@@ -322,8 +335,39 @@ class PhotosView(QWidget):
         if not roots:
             self.status.setText("Tick at least one drive or folder on the left first.")
             return
+        self.phone = None
+        self._scan(roots)
+
+    def import_phone(self) -> None:
+        found = phones.list_phones()
+        if not found:
+            self.status.setText(
+                "No phone found. Connect it with a USB cable, unlock it, and in the USB notification on the phone "
+                "choose <b>File transfer</b>. It then shows up in the Files app, and here.")
+            return
+        phone = found[0]
+        if len(found) > 1:
+            names = [p.name for p in found]
+            name, ok = QInputDialog.getItem(self, "Import from phone", "Which phone?", names, 0, False)
+            if not ok:
+                return
+            phone = found[names.index(name)]
+        if phone.locked:
+            self.status.setText(f"{phone.name} is connected but shows no storage. Unlock it and choose "
+                                "<b>File transfer</b> in its USB notification, then click Import from phone again.")
+            return
+        roots = phone.media_roots()
+        if not roots:
+            self.status.setText(f"No {', '.join(phones.MEDIA_FOLDERS)} folder on {phone.name}.")
+            return
+        self.phone = phone
+        self._scan(roots)
+
+    def _scan(self, roots: list[str]) -> None:
+        self.found = None
+        self.preview.apply_btn.setText("Import" if self.phone else "Sort")
         self.control = ScanControl()
-        job = PhotoScanJob(roots, self.drives_panel.drives, self.config, self.library(), self.control)
+        job = PhotoScanJob(roots, self.drives(), self.config, self.library(), self.control, phone=self.phone)
         job.signals.progress.connect(self._progress)
         job.signals.finished.connect(self._found)
         job.signals.cancelled.connect(lambda: (self._busy(False), self.status.setText("Stopped. Nothing changed.")))
@@ -339,6 +383,9 @@ class PhotosView(QWidget):
 
     def _found(self, found) -> None:
         self._busy(False)
+        if self.phone and not found.items:
+            self.status.setText(f"No photos or videos in {', '.join(phones.MEDIA_FOLDERS)} on {self.phone.name}.")
+            return
         self.found = found
         self.edits = EventEdits()
         self.regroup()
@@ -365,7 +412,7 @@ class PhotosView(QWidget):
                                 "(Sort into…) to see the preview.")
             return
         keep = {m.src: m.checked for m in self.preview.model.plan.moves} if self.preview.model else {}
-        plan = sorter.build_sort_plan(events, lib, self.drives_panel.drives)
+        plan = sorter.build_sort_plan(events, lib, self.drives())
         for m in plan.moves:
             if m.src in keep and m.ok:
                 m.checked = keep[m.src]
@@ -410,6 +457,12 @@ class PhotosView(QWidget):
         no_place = sum(1 for e in events if not e.place)
         folders = len({m.group for m in mains})
         msg = f"{len(mains):,} photos/videos in {folders:,} event folder{'s' if folders != 1 else ''}."
+        if self.phone:
+            msg = f"On {self.phone.name}: " + msg
+            before = sum(1 for m in mains if m.info["item"].imported_on and not m.info["item"].duplicate_of)
+            if before:
+                msg += (f" {before:,} {'was' if before == 1 else 'were'} imported before and "
+                        f"{'is' if before == 1 else 'are'} left unticked.")
         if guessed:
             msg += f" {guessed:,} {'has a' if guessed == 1 else 'have a'} guessed date"
             msg += (f" ({unsure:,} only from the file's modified time: left unticked)." if unsure else
@@ -420,7 +473,10 @@ class PhotosView(QWidget):
         if found.skipped_projects:
             msg += f" {found.skipped_projects:,} file{'s' if found.skipped_projects != 1 else ''} inside code projects skipped."
         dupes = sum(1 for m in mains if m.info["item"].duplicate_of)
-        if dupes:
+        if dupes and self.phone:
+            msg += (f" {dupes:,} {'is' if dupes == 1 else 'are'} already in your library (exact copies) and "
+                    "won't be imported again.")
+        elif dupes:
             msg += (f" {dupes:,} exact cop{'y' if dupes == 1 else 'ies'} of photos already in your library "
                     f"(or sorted once in this batch) will be left where {'it is' if dupes == 1 else 'they are'}.")
         if not found.exiftool:
@@ -520,7 +576,16 @@ class PhotosView(QWidget):
         lines = "\n".join(f"   {n:>5}  {f}" for f, n in folders.most_common(8))
         if len(folders) > 8:
             lines += f"\n   … and {len(folders) - 8} more folders"
-        if QMessageBox.question(
+        if self.phone:
+            size = sum(m.size for m in active)
+            if QMessageBox.question(
+                    self, "Import from phone",
+                    f"Copy {len(active):,} files ({size / 1e9:.1f} GB) from {self.phone.name} into {self.library()}?"
+                    "\n\nEach copy is checked against the phone's file. Nothing on the phone is changed or deleted. "
+                    "Undo from History puts the copies in the Trash.",
+                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+                return
+        elif QMessageBox.question(
                 self, "Sort photos & videos",
                 f"Sort {len(active):,} files into {self.library()}?\n\nFrom:\n{lines}\n\n"
                 "Check these are your photo folders. You can undo the whole batch from History.",
@@ -528,7 +593,7 @@ class PhotosView(QWidget):
             return
         self.control = ScanControl()
         job = ApplyJob(plan, self.control)
-        job.signals.progress.connect(lambda i, n, p: self._progress("Sorting", i, n, p))
+        job.signals.progress.connect(lambda i, n, p: self._progress("Copying" if self.phone else "Sorting", i, n, p))
         job.signals.finished.connect(self._applied)
         job.signals.failed.connect(lambda tb: (self._busy(False), QMessageBox.warning(self, "Error", tb[-3000:])))
         self._job = job
@@ -537,11 +602,17 @@ class PhotosView(QWidget):
 
     def _applied(self, report) -> None:
         self._busy(False)
-        msg = f"Sorted {report.done:,} file{'' if report.done == 1 else 's'}. Undo any time from History."
+        n = f"{report.done:,} file{'' if report.done == 1 else 's'}"
+        msg = (f"Imported {n} from {self.phone.name}; the phone wasn't changed. Undo from History puts the copies "
+               "in the Trash." if self.phone else f"Sorted {n}. Undo any time from History.")
+        if report.cancelled:
+            msg = "Stopped. " + msg
         if report.failed:
             msg += f" {len(report.failed)} left alone: " + "; ".join(
                 f"{p.split('/')[-1]}: {why}" for p, why in report.failed[:5])
         self.found = None
+        self.phone = None
+        self.preview.apply_btn.setText("Sort")
         self._events = []
         self.events.blockSignals(True)
         self.events.clear()

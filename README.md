@@ -12,7 +12,8 @@ and USB/external drives, safely:
    Plex/Jellyfin naming scheme.
 3. **Photo & video sorter**: sorts your own photos and videos into
    `Year/YYYY-MM-DD Place/` event folders, splitting events by **time and GPS
-   location**, with place names worked out offline.
+   location**, with place names worked out offline. It can also import straight
+   from an Android phone connected by USB.
 
 Every change is shown in a preview first, and every batch can be undone.
 Scans only ever read files.
@@ -222,6 +223,14 @@ All screenshots use the made-up demo folder (see *Try it with demo files*).
 - **Exact copies are left alone**: a photo that is byte-for-byte the same as
   one already in your library (or another one in the same batch) is shown but
   not moved. Untick *Leave exact copies alone* to sort them anyway.
+- **Import from phone…** copies new photos and videos off an Android phone
+  connected by USB (unlock it and pick *File transfer* in its USB notification;
+  cameras in PTP mode work too). It reads `DCIM`, `Pictures` and `Movies` and
+  shows the same events, map and preview as above. Each file is **copied** into
+  the library and checked against the phone's file; nothing on the phone is ever
+  changed or deleted (a phone has no Trash). Photos already in your library are
+  skipped, and so are ones you imported before and have since deleted from the
+  library (tick them to bring them back). Undo puts the copies in the Trash.
 - **Map** tab: each event is a dot; click one to select it. Events that would
   sit on top of each other merge into one bigger dot with a number, labelled
   e.g. *Sintra + 3 more* (hover to see them all). They split apart as you zoom
@@ -251,8 +260,8 @@ be put back from History.
 **Other Ubuntu releases**, or to build it yourself:
 
 ```bash
-packaging/build-deb.sh            # makes dist/mediasweep_0.3.7_amd64.deb (needs internet for PyPI)
-sudo apt install ./dist/mediasweep_0.3.7_amd64.deb
+packaging/build-deb.sh            # makes dist/mediasweep_0.4.0_amd64.deb (needs internet for PyPI)
+sudo apt install ./dist/mediasweep_0.4.0_amd64.deb
 ```
 
 The package installs to `/opt/mediasweep` with its own Python environment

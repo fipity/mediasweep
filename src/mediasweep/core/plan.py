@@ -13,6 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from .drives import Drive, drive_for_path
+from .phones import PHONE_FSTYPES
 from .fsnames import FAT32_MAX_FILE, family, name_key, name_problems
 
 FREE_SPACE_MARGIN = 64 * 1024 * 1024  # leave some room on the target drive (at most this,
@@ -37,7 +38,8 @@ class FileMove:
     group: str = ""                           # e.g. an event folder, for group-level ticking
     action: str = "move"                      # "move", "trash" (dst == src; goes to its drive's Trash), or
                                               # "remux" (info["embed"] subtitles written into a new copy at dst,
-                                              # same folder; the original goes to the Trash)
+                                              # same folder; the original goes to the Trash), or
+                                              # "copy" (verified copy to dst; the original stays: phone import)
 
     @property
     def cross_drive(self) -> bool:
@@ -144,6 +146,9 @@ def validate(plan: Plan, free_space: Callable[[Drive], int | None] = lambda d: d
             m.problems.append("Changed since the preview was made; refresh")
             continue
         m.size, m.mtime_ns = st.st_size, st.st_mtime_ns
+        if (m.src_drive.fstype in PHONE_FSTYPES and m.action != "copy") or m.dst_drive.fstype in PHONE_FSTYPES:
+            m.problems.append("Files on a phone are only ever copied off it")
+            continue
         if m.action == "trash":
             continue
         if m.action == "remux":

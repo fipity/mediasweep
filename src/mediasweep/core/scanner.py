@@ -106,6 +106,8 @@ class ScanResult:
 
 def default_drive_present(drive: Drive) -> bool:
     mp = drive.mountpoint
+    if drive.fstype in ("mtp", "ptp"):  # a phone: a folder inside the gvfs mount, not a mount itself
+        return os.path.isdir(mp)
     return os.path.isdir(mp) and (mp == "/" or os.path.ismount(mp))
 
 
