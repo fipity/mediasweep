@@ -99,12 +99,13 @@ def test_trash_button_follows_selection_and_trashed_files_disappear(qtbot, tmp_p
     assert v.result.groups == [] and not v.trash_btn.isEnabled()
 
 
-def test_confirm_dialog_and_trash_job_and_history_restore(qtbot, tmp_path):
+def test_confirm_dialog_and_trash_job_and_history_restore(qtbot, tmp_path, monkeypatch):
     from mediasweep.core.dupes.rules import apply_rule
     from mediasweep.core.dupes.trash_runner import plan_trash
     from mediasweep.core.history import History
     from mediasweep.core.trash import Trasher
     from mediasweep.ui.history_view import HistoryView
+    from PySide6.QtWidgets import QTableWidget
     from mediasweep.ui.trash_dialog import ConfirmTrashDialog
     from mediasweep.ui.workers import TrashJob
     from conftest import fake_topdirs
@@ -124,6 +125,19 @@ def test_confirm_dialog_and_trash_job_and_history_restore(qtbot, tmp_path):
     report = sig.args[0]
     assert report.trashed == 2, report.skipped
     assert (tmp_path / "laptop" / "a.bin").exists()  # oldest copy kept
+    assert "→" in dlg.findChild(QTableWidget).item(0, 3).text()        # free now -> once emptied
+
+    from PySide6.QtGui import QDesktopServices
+    from mediasweep.ui.trash_dialog import TrashDoneDialog
+    done = TrashDoneDialog(report)
+    qtbot.addWidget(done)
+    t = done.table
+    assert t.rowCount() == len(report.space) >= 1
+    assert "1 file" in t.item(0, 1).text() and t.item(0, 4).text() not in ("", "—")
+    opened = []
+    monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened.append(url.toString()) or True)
+    done.open_trash.click()
+    assert opened == ["trash:///"]
 
     hv = HistoryView(History())
     qtbot.addWidget(hv)

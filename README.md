@@ -223,11 +223,20 @@ All screenshots use the made-up demo folder (see *Try it with demo files*).
   pictures are downloaded (asked first, off by default): the tile server can
   see which area you're looking at, but never your photos or their GPS data.
 
+### After moving files to the Trash
+
+Trashed files still use space until the Trash is emptied, so the confirmation
+shows each drive's free space now and once emptied. Afterwards a summary lists,
+per drive, what moved, how much its Trash holds (including anything trashed
+earlier) and the free space you'll have once it's emptied, with an *Open Trash*
+button. mediasweep never empties the Trash itself: until you do, everything can
+be put back from History.
+
 ## Install (Ubuntu .deb)
 
 ```bash
-packaging/build-deb.sh            # makes dist/mediasweep_0.3.3_amd64.deb (needs internet for PyPI)
-sudo apt install ./dist/mediasweep_0.3.3_amd64.deb
+packaging/build-deb.sh            # makes dist/mediasweep_0.3.4_amd64.deb (needs internet for PyPI)
+sudo apt install ./dist/mediasweep_0.3.4_amd64.deb
 ```
 
 The package installs to `/opt/mediasweep` with its own Python environment

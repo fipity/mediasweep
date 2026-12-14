@@ -43,8 +43,37 @@ class DriveSummary:
     name: str
     files: int = 0
     freed: int = 0
-    trash_dir: str = ""
+    trash_dir: str = ""       # for people: "your home Trash" or the folder
     problem: str | None = None
+    trash_path: str = ""      # the real Trash folder (contains files/ and info/)
+    free_now: int | None = None
+
+    @property
+    def free_after_empty(self) -> int | None:
+        """Free space once the Trash is emptied, counting only this batch."""
+        return None if self.free_now is None else self.free_now + self.freed
+
+
+@dataclass
+class SpaceAfter:
+    """One drive after trashing: the space only comes back when its Trash is emptied."""
+    uuid: str
+    name: str
+    trash_dir: str            # for people
+    files: int = 0            # moved by this batch
+    freed: int = 0            # by this batch, once emptied
+    free_now: int | None = None
+    in_trash: int | None = None   # everything in that Trash now, earlier trashings included
+
+    @property
+    def earlier(self) -> int:
+        return max(0, (self.in_trash or 0) - self.freed)
+
+    @property
+    def free_after_empty(self) -> int | None:
+        if self.free_now is None:
+            return None
+        return self.free_now + max(self.freed, self.in_trash or 0)
 
 
 @dataclass
@@ -71,6 +100,7 @@ class TrashReport:
     trashed_paths: set[str] = field(default_factory=set)
     log_path: str | None = None
     cancelled: bool = False
+    space: dict[str, SpaceAfter] = field(default_factory=dict)   # drive uuid -> space summary
 
 
 def _freed_if_trashed(f: DupFile) -> int:
@@ -112,6 +142,8 @@ def plan_trash(groups: list[DupGroup], selected: set[str], drives: list[Drive],
                 if summ.problem is None:
                     loc = trasher.location_for(f.path)
                     summ.trash_dir = "your home Trash" if loc.is_home else loc.trash_dir
+                    summ.trash_path = loc.trash_dir
+                    summ.free_now = d.free_bytes() if d else None
                 plan.drives[uuid] = summ
             if summ.problem:
                 plan.blocked.append(item)
@@ -233,13 +265,48 @@ def run_trash(plan: TrashPlan, selected: set[str], drives: list[Drive], history:
                 report.trashed += 1
                 report.freed += freed
                 done_paths.add(path)
+                summ = plan.drives.get(item.drive_uuid)
+                sp = report.space.get(item.drive_uuid)
+                if sp is None:
+                    sp = report.space[item.drive_uuid] = SpaceAfter(
+                        item.drive_uuid, label, summ.trash_dir if summ else "the Trash")
+                sp.files += 1
+                sp.freed += freed
             if f.path in done_paths:
                 report.trashed_paths.add(f.path)
     except Cancelled:
         report.cancelled = True
     finally:
         history.finish_batch(batch)
+    for uuid, sp in report.space.items():   # read-only look at each drive afterwards
+        drive = by_uuid.get(uuid)
+        sp.free_now = drive.free_bytes() if drive else None
+        summ = plan.drives.get(uuid)
+        if summ and summ.trash_path:
+            sp.in_trash = trash_size(summ.trash_path)
     return report
+
+
+def trash_size(trash_dir: str) -> int | None:
+    """Bytes held in a Trash folder's files/ (symlinks not followed, hard links counted once)."""
+    seen: set[tuple[int, int]] = set()
+    total = 0
+    stack = [os.path.join(trash_dir, "files")]
+    try:
+        while stack:
+            with os.scandir(stack.pop()) as it:
+                for e in it:
+                    st = e.stat(follow_symlinks=False)
+                    if e.is_dir(follow_symlinks=False):
+                        stack.append(e.path)
+                    elif (st.st_dev, st.st_ino) not in seen:
+                        seen.add((st.st_dev, st.st_ino))
+                        total += st.st_size
+    except FileNotFoundError:
+        return total
+    except OSError:
+        return None
+    return total
 
 
 def restore_batch(history: History, batch_id: int, drives: list[Drive],

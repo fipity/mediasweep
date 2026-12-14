@@ -21,7 +21,7 @@ from .dupes_view import ExactDupesView
 from .fmt import human_size
 from .history_view import HistoryView
 from .progress import show as show_progress
-from .trash_dialog import ConfirmTrashDialog, plural
+from .trash_dialog import ConfirmTrashDialog, TrashDoneDialog, plural
 from .workers import DuplicateScanJob, TrashJob
 
 
@@ -305,13 +305,10 @@ class MainWindow(QMainWindow):
             msg = "Stopped. " + msg
         if report.skipped:
             msg += f" {len(report.skipped)} left alone; see History."
-            QMessageBox.information(
-                self, "Some files were left alone",
-                f"{len(report.skipped)} file(s) were not moved, for safety:\n\n" + "\n".join(
-                    f"• {p}\n   {why}" for p, why in report.skipped[:15])
-                + ("\n…" if len(report.skipped) > 15 else "")
-                + f"\n\nFull log: {report.log_path}")
         self.status.setText(msg + " Undo any time from History.")
+        if report.trashed or report.skipped:
+            self._done_dialog = TrashDoneDialog(report, self)
+            self._done_dialog.open()
 
     def _move_tool(self) -> None:
         from .move_tool import MoveFilesDialog

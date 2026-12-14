@@ -47,7 +47,9 @@ src/mediasweep/
                          S/E), extras dirs skipped, hard links collapsed; quality (height, source rank) from name +
                          exiftool probe(); auto_ok False for different editions/lengths or unknown quality
     dupes/trash_runner.py plan_trash (validate + per-drive summary + preflight) -> run_trash
-                         (re-verify keeper & file just before each move) -> restore_batch; recover_interrupted
+                         (re-verify keeper & file just before each move) -> restore_batch; recover_interrupted.
+                         DriveSummary.free_now/free_after_empty; TrashReport.space[uuid] = SpaceAfter (free now,
+                         trash_size of that Trash incl. earlier items) -> ui TrashDoneDialog (Open Trash = trash:///)
     trash.py             freedesktop Trash: Trasher.location_for/check_writable/trash/restore; rename only,
                          never copy; no home-Trash fallback for other filesystems; only unlinks .trashinfo
     fsops.py             rename_noreplace (renameat2 RENAME_NOREPLACE + checked fallback), copy_verified
@@ -242,3 +244,5 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - **Map (0.3.2)**: nearby events merge into one dot until zoomed in, labels never overlap, smooth zoom.
   229 tests + 6 fs.
 - **0.3.3**: Settings examples are neutral (the demo's Lisbon), not the owner's area.
+- **Free space after trashing (0.3.4)**: confirm shows free now → once emptied; a summary after each trash
+  (per drive: moved, Trash holds, free once emptied, Open Trash). The app never empties the Trash. 231 tests + 6 fs.

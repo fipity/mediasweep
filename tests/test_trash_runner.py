@@ -206,3 +206,32 @@ def test_recover_interrupted_batch(world):
     assert ops[moved].status == "done"
     assert ops[moved].dst_rel == os.path.relpath(trashed_item.trashed_path, root / "usb")
     assert history.batch(b).status != "running"
+
+
+def test_space_summary_per_drive_counts_earlier_trash_too(world):
+    root, drives, trasher, history, rescan = world
+    earlier = root / "usb" / ".Trash-1000" / "files"
+    write(earlier / "old-holiday.mov", b"x" * 1000)
+    os.link(earlier / "old-holiday.mov", earlier / "same-data.mov")      # one copy of the data, counted once
+    os.symlink("/usr", earlier / "link-out")                             # never followed
+    r = rescan()
+    sel = apply_rule(r.groups, "oldest")
+    plan = plan_trash(r.groups, sel, drives, trasher=trasher)
+    usb = plan.drives["USB-1"]
+    assert usb.free_now is not None and usb.free_after_empty == usb.free_now + len(DATA)
+    assert usb.trash_path == str(root / "usb" / ".Trash-1000")
+
+    rep = run_trash(plan, sel, drives, history, trasher=trasher)
+    assert set(rep.space) == {"LAPTOP", "USB-1"}
+    s = rep.space["USB-1"]
+    assert (s.name, s.files, s.freed, s.trash_dir) == ("STICK", 1, len(DATA), str(root / "usb" / ".Trash-1000"))
+    assert s.in_trash == len(DATA) + 1000 + len("/usr") and s.earlier == 1000 + len("/usr")
+    assert s.free_now is not None and s.free_after_empty == s.free_now + s.in_trash
+    home = rep.space["LAPTOP"]
+    assert home.trash_dir == "your home Trash" and home.files == 1 and home.in_trash == len(DATA)
+
+
+def test_trash_size_of_missing_trash_is_zero(tmp_path):
+    from mediasweep.core.dupes.trash_runner import trash_size
+
+    assert trash_size(str(tmp_path / "nowhere")) == 0

@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QHeaderView, QLabel, QTableWidget, QTableWidgetItem, QTreeWidget,
     QTreeWidgetItem, QVBoxLayout,
 )
 
-from ..core.dupes.trash_runner import TrashPlan
+from ..core.dupes.trash_runner import TrashPlan, TrashReport
 from .fmt import human_size
 
 
@@ -29,21 +30,23 @@ class ConfirmTrashDialog(QDialog):
         self.warning.setStyleSheet("color: #b35c00; font-weight: bold")
         self.warning.setVisible(bool(warning))
 
-        table = QTableWidget(len(plan.drives), 4)
-        table.setHorizontalHeaderLabels(["Drive", "Files", "Space freed", "Goes to"])
+        table = QTableWidget(len(plan.drives), 5)
+        table.setHorizontalHeaderLabels(["Drive", "Files", "Space freed", "Free now → once emptied", "Goes to"])
         table.verticalHeader().setVisible(False)
         table.setEditTriggers(QTableWidget.NoEditTriggers)
+        table.setSelectionMode(QTableWidget.NoSelection)
+        table.setFocusPolicy(Qt.NoFocus)
         for row, s in enumerate(plan.drives.values()):
-            cells = [s.name, str(s.files), human_size(s.freed), s.trash_dir]
+            cells = [s.name, str(s.files), human_size(s.freed), free_change(s.free_now, s.free_after_empty), s.trash_dir]
             if s.problem:
                 blocked = sum(len(i.paths) for i in plan.blocked if i.drive_uuid == s.uuid)
-                cells = [s.name, f"0 ({blocked} left alone)", "—", f"Can't trash here: {s.problem}"]
+                cells = [s.name, f"0 ({blocked} left alone)", "—", "—", f"Can't trash here: {s.problem}"]
             for col, text in enumerate(cells):
                 it = QTableWidgetItem(text)
                 if s.problem:
                     it.setForeground(Qt.red)
                 table.setItem(row, col, it)
-        table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
+        table.horizontalHeader().setSectionResizeMode(4, QHeaderView.Stretch)
         table.resizeColumnsToContents()
         table.setMaximumHeight(36 + 30 * max(1, len(plan.drives)))
 
@@ -84,6 +87,82 @@ class ConfirmTrashDialog(QDialog):
         lay.addWidget(QLabel("<b>Files</b>"))
         lay.addWidget(files, 1)
         lay.addWidget(buttons)
+
+
+class TrashDoneDialog(QDialog):
+    """After trashing: what moved where, and how much space each drive gets back once its Trash is emptied."""
+
+    def __init__(self, report: TrashReport, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Moved to Trash")
+        self.resize(820, 420 if report.skipped else 320)
+        n = report.trashed
+        stopped = "Stopped part-way. " if report.cancelled else ""
+        head = QLabel(f"<h3>{stopped}Moved {plural(n, 'file')} to the Trash</h3>"
+                      f"They still take up space until the Trash is emptied: <b>{human_size(report.freed)}</b> "
+                      "comes back then. Until you empty it, everything can be put back from <b>History</b>. "
+                      "mediasweep never empties the Trash for you.")
+        head.setWordWrap(True)
+
+        rows = sorted(report.space.values(), key=lambda s: s.name.lower())
+        self.table = table = QTableWidget(len(rows), 6)
+        table.setHorizontalHeaderLabels(["Drive", "Moved", "Free now", "Its Trash holds", "Free once emptied", "Trash"])
+        table.verticalHeader().setVisible(False)
+        table.setEditTriggers(QTableWidget.NoEditTriggers)
+        table.setSelectionMode(QTableWidget.NoSelection)
+        table.setFocusPolicy(Qt.NoFocus)
+        for row, s in enumerate(rows):
+            holds = "?" if s.in_trash is None else human_size(s.in_trash)
+            if s.in_trash is not None and s.earlier:
+                holds += f" ({human_size(s.earlier)} from before)"
+            cells = [s.name, f"{plural(s.files, 'file')}, {human_size(s.freed)}", size_or_dash(s.free_now), holds,
+                     size_or_dash(s.free_after_empty), s.trash_dir]
+            for col, text in enumerate(cells):
+                table.setItem(row, col, QTableWidgetItem(text))
+        table.horizontalHeader().setSectionResizeMode(5, QHeaderView.Stretch)
+        table.resizeColumnsToContents()
+        table.setMaximumHeight(36 + 30 * max(1, len(rows)))
+
+        how = QLabel("To get the space back, open the Trash in Files and choose <b>Empty</b>. "
+                     "A USB or external drive's Trash is only emptied while that drive is plugged in.")
+        how.setWordWrap(True)
+        how.setStyleSheet("color: #555")
+
+        lay = QVBoxLayout(self)
+        lay.addWidget(head)
+        lay.addWidget(table)
+        lay.addWidget(how)
+        if report.skipped:
+            lay.addWidget(QLabel(f"<b>{plural(len(report.skipped), 'file')} left alone, for safety</b>"))
+            skipped = QTreeWidget()
+            skipped.setHeaderLabels(["File", "Why"])
+            skipped.setRootIsDecorated(False)
+            skipped.setTextElideMode(Qt.ElideMiddle)
+            for p, why in report.skipped:
+                skipped.addTopLevelItem(QTreeWidgetItem([p, why]))
+            skipped.header().setSectionResizeMode(0, QHeaderView.Stretch)
+            lay.addWidget(skipped, 1)
+            log = QLabel(f"Full log: {report.log_path}")
+            log.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            lay.addWidget(log)
+        else:
+            lay.addStretch(1)
+
+        buttons = QDialogButtonBox()
+        self.open_trash = buttons.addButton("Open Trash", QDialogButtonBox.ActionRole)
+        self.open_trash.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("trash:///")))
+        close = buttons.addButton(QDialogButtonBox.Close)
+        close.setDefault(True)
+        buttons.rejected.connect(self.accept)
+        lay.addWidget(buttons)
+
+
+def size_or_dash(n: int | None) -> str:
+    return "—" if n is None else human_size(n)
+
+
+def free_change(now: int | None, after: int | None) -> str:
+    return "—" if now is None or after is None else f"{human_size(now)} → {human_size(after)}"
 
 
 def plural(n: int, word: str) -> str:
