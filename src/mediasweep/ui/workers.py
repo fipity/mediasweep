@@ -15,7 +15,8 @@ from ..core.scanner import Cancelled, Progress, ScanControl, scan
 
 
 class ScanSignals(QObject):
-    progress = Signal(str, int, int, str)  # phase, files, bytes, current path
+    # Python objects, not Qt "int": Qt ints are 32-bit and byte counts pass 2 GiB.
+    progress = Signal(str, object, object, str)  # phase, files, bytes, current path
     finished = Signal(object, object)      # ScanResult, DupResult
     cancelled = Signal()
     failed = Signal(str)

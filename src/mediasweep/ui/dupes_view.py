@@ -93,7 +93,7 @@ class PreviewPane(QWidget):
 
 
 class ExactDupesView(QWidget):
-    selection_changed = Signal(int, int)  # files selected, bytes freed
+    selection_changed = Signal(object, object)  # files selected, bytes freed (can pass 2 GiB)
     trash_requested = Signal()
 
     def __init__(self, parent=None):

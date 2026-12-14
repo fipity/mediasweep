@@ -179,3 +179,22 @@ def test_move_dialog_previews_and_applies(qtbot, tmp_path, monkeypatch):
     dlg.preview.apply_btn.click()
     qtbot.waitUntil(lambda: dlg.applied_batch is not None, timeout=5000)
     assert (tmp_path / "disk" / "out" / "a.txt").read_text() == "a"
+
+
+def test_signals_carry_sizes_over_2_gib(qtbot):
+    """Qt's int is 32-bit; byte counts must survive values like 13 GB."""
+    from mediasweep.ui.dupes_view import ExactDupesView
+    from mediasweep.ui.workers import ScanSignals
+
+    sig = ScanSignals()
+    got = []
+    sig.progress.connect(lambda *a: got.append(a))
+    sig.progress.emit("Hashing", 5_000_000_000, 13_435_856_856, "x")
+    assert got == [("Hashing", 5_000_000_000, 13_435_856_856, "x")]
+
+    view = ExactDupesView()
+    qtbot.addWidget(view)
+    seen = []
+    view.selection_changed.connect(lambda n, b: seen.append((n, b)))
+    view.selection_changed.emit(3, 9_000_000_000)
+    assert seen == [(3, 9_000_000_000)]
