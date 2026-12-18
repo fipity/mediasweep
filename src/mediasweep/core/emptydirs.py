@@ -23,7 +23,9 @@ from . import applog, paths
 from .config import Config
 from .drives import Drive, drive_for_path
 from .media.renamer import protected_dirs
+from .history import History
 from .phones import PHONE_FSTYPES
+from .plan import Plan, make_move
 from .photos.sorter import ProjectCheck
 from .scanner import (ALWAYS_SKIP_DIRS, Progress, ScanControl, default_drive_present, excludes_for_root,
                       is_excluded, normalise_roots)
@@ -236,3 +238,46 @@ def _look(path: str, drive: Drive, root_dev: int, leftovers: bool, excludes: lis
             content = True      # a real file, a symlink (never followed), a socket, a device...
     subdirs.sort()
     return content, lefts, subdirs, mtime
+
+
+def _details(d: EmptyDir) -> str:
+    parts = []
+    if d.inner:
+        parts.append(f"{len(d.inner)} empty folder{'s' if len(d.inner) != 1 else ''} inside")
+    if d.leftovers:
+        names = sorted({os.path.basename(p) for p in d.leftovers}, key=str.lower)
+        parts.append("only " + ", ".join(names))
+    if not parts:
+        parts.append("empty")
+    if d.unticked:
+        parts.append(d.unticked)
+    return " · ".join(parts)
+
+
+def build_plan(result: EmptyResult) -> Plan:
+    """One row per top-most empty folder (action "rmdir"); the unticked ones start unticked."""
+    moves = [make_move(d.path, d.path, [d.drive], action="rmdir", checked=not d.unticked,
+                       info={"dirs": [*d.inner, d.path], "leftovers": list(d.leftovers), "details": _details(d),
+                             "unticked": d.unticked})
+             for d in result.dirs]
+    n = len(moves)
+    return Plan("empty-folders", f"Remove {n} empty folder{'s' if n != 1 else ''}", moves)
+
+
+def emptied_recently(history: History, drives: list[Drive], days: int = RECENT_DAYS,
+                     now: float | None = None) -> set[str]:
+    """Folders mediasweep moved or trashed files out of in the last `days`, and the folders above them (up to the
+    drive): their date changed because of us, so "changed this week" doesn't mean someone just made them."""
+    now = time.time() if now is None else now
+    by_uuid = {d.uuid: d for d in drives}
+    out: set[str] = set()
+    for uuid, rel in history.recent_sources(now - days * 86400):
+        drive = by_uuid.get(uuid)
+        if drive is None:
+            continue    # that drive isn't connected: its folders aren't being looked at
+        mount = os.path.normpath(drive.mountpoint)
+        folder = os.path.dirname(os.path.normpath(os.path.join(mount, rel)))
+        while len(folder) > len(mount):
+            out.add(folder)
+            folder = os.path.dirname(folder)
+    return out

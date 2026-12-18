@@ -41,6 +41,8 @@ class FileMove:
                                               # "remux" (info["embed"] subtitles written into a new copy at dst,
                                               # same folder; the original goes to the Trash), or
                                               # "copy" (verified copy to dst; the original stays: phone import)
+                                              # "rmdir" (src = dst = an empty folder: info["leftovers"] go to the
+                                              # Trash, then each of info["dirs"] is removed, deepest first)
 
     @property
     def cross_drive(self) -> bool:
@@ -125,11 +127,29 @@ def _parent_problem(path: str, stop: str) -> str | None:
     return None
 
 
+def _rmdir_problems(m: FileMove) -> list[str]:
+    """An empty folder row: still a real folder, and every folder that changes is writable."""
+    try:
+        st = os.lstat(m.src)
+    except OSError:
+        return ["The folder is missing"]
+    if stat.S_ISLNK(st.st_mode):
+        return ["Is a symlink (left alone)"]
+    if not stat.S_ISDIR(st.st_mode):
+        return ["Not a folder"]
+    if any(fsops.locked_folder(p) for p in [*m.info.get("dirs", [m.src]), *m.info.get("leftovers", [])]):
+        return [fsops.READ_ONLY_FOLDER]
+    return []
+
+
 def validate(plan: Plan, free_space: Callable[[Drive], int | None] = lambda d: d.free_bytes()) -> Plan:
     listing = _Listing()
     for m in plan.moves:
         m.problems = list(m.blockers)
         if m.blockers:
+            continue
+        if m.action == "rmdir":
+            m.problems += _rmdir_problems(m)
             continue
         fam = family(m.dst_drive.fstype)
         try:
@@ -187,7 +207,7 @@ def validate(plan: Plan, free_space: Callable[[Drive], int | None] = lambda d: d
     sources = {(m.src_drive.uuid, m.src) for m in plan.moves if m.checked}
     seen: dict[tuple[str, str], FileMove] = {}
     for m in plan.moves:
-        if not (m.checked and m.ok) or m.action == "trash":
+        if not (m.checked and m.ok) or m.action in ("trash", "rmdir"):
             continue
         k = full_key(m)
         if k in seen:

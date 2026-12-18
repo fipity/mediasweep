@@ -80,6 +80,7 @@ class Batch:
     log_path: str | None
     count: int = 0
     freed: int = 0
+    folders: int = 0     # empty folders removed (rmdir ops done or restored)
 
 
 @dataclass
@@ -232,7 +233,8 @@ class History:
     def batches(self, batch_id: int | None = None) -> list[Batch]:
         sql = """SELECT b.id, b.kind, b.title, b.created, b.finished, b.status, b.log_path,
                         COALESCE(SUM(CASE WHEN o.status IN ('done','restored') AND o.op NOT IN ('mkdir', 'rmdir') THEN 1 END), 0),
-                        COALESCE(SUM(CASE WHEN o.status='done' THEN o.freed END), 0)
+                        COALESCE(SUM(CASE WHEN o.status='done' THEN o.freed END), 0),
+                        COALESCE(SUM(CASE WHEN o.status IN ('done','restored') AND o.op='rmdir' THEN 1 END), 0)
                  FROM batches b LEFT JOIN ops o ON o.batch_id = b.id"""
         args: tuple = ()
         if batch_id is not None:
@@ -240,6 +242,12 @@ class History:
             args = (batch_id,)
         sql += " GROUP BY b.id ORDER BY b.id DESC"
         return [Batch(*r) for r in self.conn.execute(sql, args).fetchall()]
+
+    def recent_sources(self, since: float) -> list[tuple[str, str]]:
+        """(drive uuid, path relative to it) of files moved away or trashed (and not undone) since `since`."""
+        cur = self.conn.execute("SELECT drive_uuid, src_rel FROM ops WHERE status='done' "
+                                "AND op IN ('trash', 'move', 'copy_move') AND updated >= ?", (since,))
+        return [(u, r) for u, r in cur.fetchall()]
 
     def ops(self, batch_id: int) -> list[Op]:
         cur = self.conn.execute(f"SELECT {OP_COLUMNS} FROM ops WHERE batch_id=? ORDER BY seq, id", (batch_id,))

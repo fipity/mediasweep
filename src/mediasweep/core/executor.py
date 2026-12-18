@@ -34,7 +34,7 @@ from .fsnames import family, name_key
 from .fsops import copy_verified, fsync_dir, hash_file, rename_noreplace
 from .phones import is_phone
 from .history import DONE, FAILED, PENDING, RESTORED, SKIPPED, History, Op
-from .plan import FileMove, Plan, _Listing
+from .plan import FileMove, Plan, _Listing, make_move
 from .scanner import Cancelled, ScanControl
 from .trash import Trasher, read_trashinfo
 
@@ -95,6 +95,9 @@ def apply_plan(plan: Plan, history: History, trasher: Trasher | None = None,
             if progress:
                 progress(i, len(moves), m.src)
                 control.checkpoint()  # honour a Cancel pressed while the last file was moving
+            if m.action == "rmdir":
+                _remove_folder(m, history, batch, next_seq, trasher, report)
+                continue
             reason = _precheck(m)
             if reason:
                 kind = {"trash": "trash", "copy": "copy"}.get(m.action, "move")
@@ -151,6 +154,58 @@ def _trash(m: FileMove, history: History, batch: int, seq: int, trasher: Trasher
         history.finish_op(op, FAILED, error=exc.strerror or str(exc))
         raise
     history.finish_op(op, DONE, dst_rel=_rel(t.trashed_path, m.src_drive), info_rel=_rel(t.info_path, m.src_drive))
+
+
+ADDED_SINCE_PREVIEW = "Something was added since the preview"
+
+
+def _remove_folder(m: FileMove, history: History, batch: int, next_seq, trasher: Trasher,
+                   report: ApplyReport) -> None:
+    """An empty-folder row: check again that only the recorded leftovers and empty folders are there, send the
+    leftovers to the Trash, then os.rmdir each folder, deepest first. Anything new leaves the whole row alone."""
+    drive, fam = m.src_drive, family(m.src_drive.fstype)
+    dirs = m.info.get("dirs", [m.src])
+    want_dirs: dict[str, set[str]] = {}
+    want_files: dict[str, set[str]] = {}
+    for d in dirs:
+        want_dirs.setdefault(os.path.dirname(d), set()).add(name_key(os.path.basename(d), fam))
+    for p in m.info.get("leftovers", []):
+        want_files.setdefault(os.path.dirname(p), set()).add(name_key(os.path.basename(p), fam))
+    leftovers: list[str] = []      # as they are named on disk now (Windows may have changed the case)
+    for d in dirs:
+        try:
+            with os.scandir(d) as it:
+                entries = list(it)
+        except OSError as exc:
+            report.failed.append((m.src, exc.strerror or str(exc)))
+            return
+        for e in entries:
+            k = name_key(e.name, fam)
+            if e.is_dir(follow_symlinks=False) and k in want_dirs.get(d, ()):
+                continue
+            if e.is_file(follow_symlinks=False) and k in want_files.get(d, ()):
+                leftovers.append(e.path)
+                continue
+            report.failed.append((m.src, ADDED_SINCE_PREVIEW))
+            return
+    for p in leftovers:
+        try:
+            _trash(make_move(p, p, [drive], action="trash"), history, batch, next_seq(), trasher)
+        except OSError as exc:
+            report.failed.append((m.src, exc.strerror or str(exc)))
+            return
+        report.trashed.append(p)
+    for d in dirs:
+        op = history.add_op(batch, next_seq(), "rmdir", drive.uuid, drive.display_name, _rel(d, drive), 0)
+        try:
+            os.rmdir(d)    # refuses a folder that isn't empty
+        except OSError as exc:
+            history.finish_op(op, FAILED, error=exc.strerror or str(exc))
+            report.failed.append((m.src, exc.strerror or str(exc)))
+            return
+        history.finish_op(op, DONE)
+        report.removed_dirs.append(d)
+    report.done += 1
 
 
 def _remove_empty_dirs(dirs: list[str], drives: list[Drive], history: History, batch: int, next_seq) -> list[str]:
