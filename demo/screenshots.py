@@ -145,7 +145,7 @@ if args.set == "gif":   # docs/demo.gif: one walk through the app with captions
     from PySide6.QtCore import QRectF, Qt  # noqa: E402
     from PySide6.QtGui import QColor, QImage, QPainter  # noqa: E402
 
-    from mediasweep.ui import main_window as mw  # noqa: E402
+    from mediasweep.ui.trash_dialog import ConfirmTrashDialog  # noqa: E402
     from mediasweep.ui import quick_look as ql  # noqa: E402
 
     WIDTH = 960
@@ -222,9 +222,9 @@ if args.set == "gif":   # docs/demo.gif: one walk through the app with captions
         dlg.show()
         rec("Nothing is deleted: each drive's own Trash", 2600, over=dlg)
         dlg.close()
-        return mw.ConfirmTrashDialog.Accepted
+        return ConfirmTrashDialog.Accepted
 
-    mw.ConfirmTrashDialog.exec = confirm   # demo files in the temp folder only
+    ConfirmTrashDialog.exec = confirm   # demo files in the temp folder only
     w.trash_selected(w.exact)
     settle(lambda: w.scan_btn.isEnabled() and w.dup_wizard.step == 4)
     rec("Done, with Undo one click away", 2000)
@@ -360,7 +360,7 @@ if args.set == "wizard":   # the steps of a tool: Choose, Scan (frozen mid-way),
     shots("dup-3-versions-list")
     w.versions.set_mode("cards")
     w.dup_tabs.setCurrentWidget(w.exact)
-    from mediasweep.ui import main_window as mw  # noqa: E402
+    from mediasweep.ui.trash_dialog import ConfirmTrashDialog  # noqa: E402
 
     w.show_page("movies", animate=False)
     shots("movies-1-choose")
@@ -394,7 +394,7 @@ if args.set == "wizard":   # the steps of a tool: Choose, Scan (frozen mid-way),
     shots("tidy-1-duplicates")
     w.tidy_stop()
     w.show_page("duplicates", animate=False)   # trash last, so the other tools still see the demo files
-    mw.ConfirmTrashDialog.exec = lambda self: mw.ConfirmTrashDialog.Accepted   # demo files in the temp folder only
+    ConfirmTrashDialog.exec = lambda self: ConfirmTrashDialog.Accepted   # demo files in the temp folder only
     w.trash_selected(w.exact)
     settle(lambda: w.scan_btn.isEnabled() and w.dup_wizard.step == 4)
     shots("dup-5-done")

@@ -5,6 +5,7 @@ from conftest import make_drive, write
 from PySide6.QtWidgets import QLabel, QMessageBox, QPushButton
 
 from mediasweep.ui import main_window as mw
+from mediasweep.ui.trash_dialog import ConfirmTrashDialog
 from mediasweep.ui.wizard import APPLY, CHOOSE, DONE, REVIEW, SCAN, ToolWizard
 
 pytestmark = pytest.mark.ui
@@ -63,7 +64,7 @@ def test_duplicates_choose_scan_review_trash_done_undo(win, qtbot, tmp_path, mon
     assert len(win.exact.selected) == 1
     trashed = next(p for p in (a, b) if str(p) in win.exact.selected)
 
-    monkeypatch.setattr(mw.ConfirmTrashDialog, "exec", lambda self: mw.ConfirmTrashDialog.Accepted)
+    monkeypatch.setattr(ConfirmTrashDialog, "exec", lambda self: ConfirmTrashDialog.Accepted)
     win.trash_selected(win.exact)
     assert w.step == APPLY or w.step == DONE
     qtbot.waitUntil(lambda: w.step == DONE, timeout=10000)

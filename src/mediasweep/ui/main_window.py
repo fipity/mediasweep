@@ -3,44 +3,43 @@ by the tool pages; the duplicate scan bar sits at the bottom of the Duplicates p
 
 from __future__ import annotations
 
-import html
 import os
 
-from PySide6.QtCore import QByteArray, QEasingCurve, QPropertyAnimation, Qt, QThreadPool, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
+from PySide6.QtCore import QByteArray, QEasingCurve, QPropertyAnimation, Qt, QThreadPool, QTimer
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QLineEdit, QMenu, QGraphicsOpacityEffect, QGridLayout, QHBoxLayout, QLabel, QMainWindow, QMessageBox,
+    QAbstractItemView, QCheckBox, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QMainWindow, QMessageBox,
     QStackedWidget, QTabWidget, QVBoxLayout, QWidget,
 )
 
-from .. import __version__
 from ..core.config import Config
 from ..core.drives import Drive
-from ..core.dupes.rules import LastCopyError
-from ..core.dupes.trash_runner import plan_trash, recover_interrupted
+from ..core.dupes.trash_runner import recover_interrupted
 from ..core.eta import Eta
 from ..core.history import History
 from ..core.scanner import ScanControl
-from ..core.scanstats import StatsStore, summarise
-from . import errors, theme, widgets
+from ..core.scanstats import StatsStore
+from . import theme, widgets
 from .drives_panel import DrivesPanel
 from .dupes_view import ExactDupesView
-from .fmt import human_size
 from .history_view import HistoryView
-from .progress import show as show_progress
+from .main_dupes import DuplicatesMixin
+from .main_menu import MenuMixin
+from .main_tidy import TidyMixin
 from .sidebar import PAGES, Sidebar
-from .trash_dialog import ConfirmTrashDialog, TrashDoneDialog, plural, size_or_dash
-from .icons import icon
 from . import ui_state
 from .drops import DropZone
 from .toast import Toaster
 from .wizard import APPLY, CHOOSE, DONE, REVIEW, SCAN, TidyBar, ToolWizard
-from .workers import DuplicateScanJob, TrashJob
+from .workers import DuplicateScanJob
 
 SCAN_HINT = "Scanning only reads your files. Nothing changes until you've reviewed what will happen and said yes."
 
 
-class MainWindow(QMainWindow):
+class MainWindow(DuplicatesMixin, TidyMixin, MenuMixin, QMainWindow):
+    """Pages, wizards, drops, drives and remembered state live here; the duplicate scan/trash flow is in
+    main_dupes, Tidy this drive in main_tidy, the main menu and its actions in main_menu."""
+
     def __init__(self, config: Config | None = None):
         super().__init__()
         self.config = config or Config.load()
@@ -223,8 +222,6 @@ class MainWindow(QMainWindow):
         lay.addWidget(body, 1)
         return page
 
-    TIDY = [("duplicates", "Duplicates"), ("movies", "Movies & TV"), ("photos", "Photos & Videos")]
-
     def _tool_page(self, header: QWidget, wizard: ToolWizard, drives: bool = True) -> QWidget:
         """Header on top, then the tool's steps; the shared 'drives and folders' panel sits in step 1."""
         page = QWidget()
@@ -360,67 +357,7 @@ class MainWindow(QMainWindow):
         wiz.go(CHOOSE)
         wiz.choose.say("Undone. Everything from that change is back where it was; History has the details.")
 
-    # Home actions ---------------------------------------------------------------
-
-    def tidy_drive(self, drive: Drive) -> None:
-        """Duplicates, then Movies & TV, then Photos & Videos, all on this drive. Each step is the tool's own
-        page with its own preview; a bar on top says where you are and goes on to the next tool."""
-        self.tidy = {"drive": drive, "step": 0}
-        self._tidy_run()
-
-    def tidy_next(self) -> None:
-        if self.tidy is None:
-            return
-        self.tidy["step"] += 1
-        if self.tidy["step"] >= len(self.TIDY):
-            name = self.tidy["drive"].display_name
-            self.tidy_stop()
-            self.show_page("home")
-            self.toast(f"Finished tidying {name}. Everything you changed is in History and can be undone.", "ok",
-                       ("History", lambda: self.show_page("history")))
-            return
-        self._tidy_run()
-
-    def tidy_stop(self) -> None:
-        self.tidy = None
-        self._tidy_bars()
-
-    def _tidy_run(self) -> None:
-        key = self.TIDY[self.tidy["step"]][0]
-        self._tidy_bars()
-        self.drive_tool(key, self.tidy["drive"])
-
-    def _tidy_bars(self) -> None:
-        t = self.tidy
-        for bar in self.tidy_bars:
-            bar.setVisible(t is not None)
-            if t is None:
-                continue
-            i = t["step"]
-            bar.text.setText(f"Tidying <b>{html.escape(t['drive'].display_name)}</b> · step {i + 1} of "
-                             f"{len(self.TIDY)}: {self.TIDY[i][1]}. Skip what you don't need.")
-            last = i + 1 >= len(self.TIDY)
-            bar.next_btn.setText(" Finish" if last else f" Next: {self.TIDY[i + 1][1]}".replace("&", "&&"))
-            bar.next_btn.setIcon(icon("check" if last else "arrow-right", "on_accent"))
-
-    def _tidy_action(self) -> list:
-        """A Done panel's "go on" button while tidying."""
-        if self.tidy is None:
-            return []
-        i = self.tidy["step"]
-        text = "Finish tidying" if i + 1 >= len(self.TIDY) else f"Next: {self.TIDY[i + 1][1]}"
-        return [(text, "primary", "arrow-right", self.tidy_next)]
-
-    def drive_tool(self, key: str, drive: Drive) -> None:
-        if key == "duplicates":
-            self.show_page("duplicates")
-            self.start_scan([drive.mountpoint])
-        elif key == "movies":
-            self.show_page("movies")
-            self.renamer.find([drive.mountpoint])
-        elif key == "photos":
-            self.show_page("photos")
-            self.photos.find([drive.mountpoint])
+    # Drops and undo -------------------------------------------------------------
 
     def _drop_on(self, key: str, find, folders: list[str]) -> None:
         self.show_page(key)
@@ -436,10 +373,6 @@ class MainWindow(QMainWindow):
         self.files_wizard.go(CHOOSE)
         self.files_wizard.choose.say("")
 
-    def scan_folders(self, folders: list[str]) -> None:
-        self.show_page("duplicates")
-        self.start_scan(folders)
-
     def undo_batch(self, batch_id: int) -> None:
         self.history_view.reload()
         self.history_view.undo(batch_id)
@@ -454,130 +387,7 @@ class MainWindow(QMainWindow):
         self.toast("Undone. Everything from that change is back where it was; History has the details.", "ok")
         self.home.refresh()
 
-    # Scanning -----------------------------------------------------------------
-
-    def _set_scanning(self, on: bool) -> None:
-        self.scan_btn.setEnabled(not on)
-        self.pause_btn.setEnabled(on)
-        self.cancel_btn.setEnabled(on)
-        self.pause_btn.setText("Pause")
-        self.bar.setRange(0, 0 if on else 1)
-        self.eta.reset()
-
-    def start_scan(self, roots: list[str] | None = None) -> None:
-        if self.control and not self.scan_btn.isEnabled():
-            return  # already busy
-        roots = roots or self.drives_panel.selected_roots()
-        if not roots:
-            self.status.setText("Tick at least one drive or folder to scan.")
-            self.dup_wizard.go(CHOOSE)
-            self.dup_wizard.choose.say("Tick at least one drive or folder to scan.")
-            return
-        drives = self.drives_panel.drives
-        self.scanned_drives = {d.uuid for d in drives if any(
-            r == d.mountpoint or r.startswith(d.mountpoint.rstrip("/") + "/") for r in roots)}
-        self._scan_roots = list(roots)
-        self.control = ScanControl()
-        self.job = DuplicateScanJob(roots, drives, self.config.excluded, self.config.min_file_size, self.control,
-                                    similar=self.config.find_similar_photos,
-                                    threshold=self.config.similarity_threshold,
-                                    versions=self.config.find_movie_versions)
-        self.job.signals.progress.connect(self._on_progress)
-        self.job.signals.finished.connect(self._on_finished)
-        self.job.signals.cancelled.connect(self._on_cancelled)
-        self.job.signals.failed.connect(self._on_failed)
-        self._set_scanning(True)
-        self.status.setText("Starting…")
-        self.dup_wizard.progress.start("Looking for duplicates", "scan-search", can_pause=True,
-                                       safe="Scanning only reads your files.")
-        self.dup_wizard.go(SCAN)
-        self.pool.start(self.job)
-
-    def toggle_pause(self) -> None:
-        if not self.control:
-            return
-        if self.control.paused:
-            self.control.resume()
-            self.eta.resume()
-            self.dup_wizard.progress.paused(False)
-        else:
-            self.control.pause()
-            self.eta.pause()
-            self.dup_wizard.progress.paused(True)
-            self.status.setText(getattr(self, "_plain_status", self.status.text()) + "  — paused")
-
-    def cancel_scan(self) -> None:
-        if self.control:
-            self.control.cancel()
-            self.status.setText("Cancelling…")
-
-    def _on_progress(self, phase: str, files: int, nbytes: int, current: str, done=0, total=0) -> None:
-        if self.control and self.control.paused:
-            return
-        left = show_progress(self.bar, self.eta, phase, done, total)
-        if phase == "Scanning":
-            what = f"{files:,} files found · {human_size(nbytes)}"
-        elif phase == "Comparing contents":
-            what = f"{human_size(done)} of {human_size(total)} read"
-        elif total:
-            what = f"{done:,} of {total:,}"
-        else:
-            what = f"{files:,}"
-        self._plain_status = f"{phase}: {what} · {current}"
-        self.status.setText(f"{phase}: {what}{left} · {current}")
-        self.dup_wizard.progress.show_text(phase, what, left, current)
-
-    def _on_finished(self, scan_res, dup_res) -> None:
-        self._set_scanning(False)
-        for v in self.dup_views:
-            v.set_drives(self.drives_panel.drives)
-        self.exact.set_result(dup_res)
-        try:
-            self.stats.update(summarise(scan_res.entries, dup_res.groups, self._scan_roots, self.drives_panel.drives,
-                                        skip=set(dup_res.stale_drives)))
-        except OSError:
-            pass  # the dashboard numbers are a nicety; never let them break a scan
-        msg = (f"Done: {len(scan_res.entries):,} files, {len(dup_res.groups):,} duplicate groups, "
-               f"{human_size(dup_res.total_wasted)} wasted.")
-        for view, res, one, many in (
-                (self.similar, dup_res.similar, "group of similar photos", "groups of similar photos"),
-                (self.versions, dup_res.versions, "movie/episode in more than one quality",
-                 "movies/episodes in more than one quality")):
-            if res is not None:
-                view.set_result(res)
-                msg += f" {len(res.groups):,} {one if len(res.groups) == 1 else many}."
-        if scan_res.skipped_symlinks:
-            msg += f" {scan_res.skipped_symlinks:,} symlinks skipped."
-        if dup_res.errors:
-            msg += f" {len(dup_res.errors):,} files couldn't be read."
-        if dup_res.stale_drives:
-            names = ", ".join(self.exact.drive_names.get(u, u) for u in dup_res.stale_drives)
-            msg += f" Unplugged during scan: {names} (results marked out of date)."
-        self.status.setText(msg)
-        self.status.setToolTip("\n".join(f"{p}: {e}" for p, e in dup_res.errors[:50]))
-        self.dup_wizard.has_results = True
-        self.dup_wizard.go(REVIEW)
-
-    def _on_cancelled(self) -> None:
-        self._set_scanning(False)
-        self.status.setText("Scan cancelled. Nothing was changed.")
-        self.dup_wizard.go(CHOOSE)
-        self.dup_wizard.choose.say("Scan cancelled. Nothing was changed.")
-
-    def _on_failed(self, tb: str) -> None:
-        w = self.dup_wizard
-        scanning = w.step == SCAN
-        self._set_scanning(False)
-        if w.step in (SCAN, APPLY):
-            w.go(REVIEW if w.step == APPLY else CHOOSE)
-        self.status.setText("Something went wrong. Anything that was changed is listed in History.")
-        self.history_view.reload()
-        errors.show_failure(tb, "scanning for duplicates" if scanning else "moving duplicates to the Trash", self)
-
-    def _save_dup_options(self) -> None:
-        self.config.find_similar_photos = self.opt_similar.isChecked()
-        self.config.find_movie_versions = self.opt_versions.isChecked()
-        self.config.save()
+    # Drives -------------------------------------------------------------------
 
     def _on_drives_changed(self, drives: list[Drive]) -> None:
         for v in self.dup_views:
@@ -594,186 +404,8 @@ class MainWindow(QMainWindow):
             for v in self.dup_views:
                 v.mark_stale(gone)
 
-    # Trashing -----------------------------------------------------------------
-
-    def trash_selected(self, view: ExactDupesView | None = None) -> None:
-        view = view or self.exact
-        r = view.result
-        if not r or not view.selected or (self.control and not self.scan_btn.isEnabled()):
-            return
-        drives = self.drives_panel.drives
-        try:
-            plan = plan_trash(r.groups, view.selected, drives, r.stale_drives)
-        except LastCopyError as exc:
-            QMessageBox.warning(self, "Can't move to Trash", str(exc))
-            return
-        if not plan.items:
-            reasons = "\n".join(f"• {s.name}: {s.problem}" for s in plan.drives.values() if s.problem)
-            QMessageBox.warning(self, "Can't move to Trash", "None of the ticked files can be trashed.\n\n" + reasons)
-            return
-        warn = "" if view.kind == "exact" else (
-            "These files are <b>not identical copies</b> of the ones you keep"
-            + (": they are similar photos." if view.kind == "similar" else ": they are other versions of the same "
-               "movie or episode. Subtitles that belong to them go to the Trash with them.")
-            + " Make sure you looked at them.")
-        if ConfirmTrashDialog(plan, self, warn).exec() != ConfirmTrashDialog.Accepted:
-            self.status.setText("Nothing was moved.")
-            return
-        self.control = ScanControl()
-        what = {"exact": "duplicate", "similar": "similar photo", "versions": "lower-quality video"}[view.kind]
-        job = TrashJob(plan, view.selected, drives, r.stale_drives, self.control, what)
-        job.signals.progress.connect(self._trash_progress)
-        job.signals.finished.connect(self._on_trash_finished)
-        job.signals.failed.connect(self._on_failed)
-        self._trash_job = job
-        self._set_scanning(True)
-        view.trash_btn.setEnabled(False)
-        self.dup_wizard.progress.start("Moving to the Trash", "trash-2", safe=(
-            "Each file and the copy you keep are checked again just before it moves. Nothing is deleted."))
-        self.dup_wizard.go(APPLY)
-        self.pool.start(job)
-
-    def _trash_progress(self, done: int, total: int, path: str) -> None:
-        left = show_progress(self.bar, self.eta, "trash", done, total)
-        self.status.setText(f"Moving to Trash: {done:,} of {total:,}{left} · {path}")
-        self.dup_wizard.progress.show_text("Moving to the Trash", f"{done:,} of {total:,} files", left, path)
-
-    def _on_trash_finished(self, report) -> None:
-        self._set_scanning(False)
-        for v in self.dup_views:  # a file can show up in more than one tab
-            v.remove_paths(report.trashed_paths)
-        self.history_view.reload()
-        self.home.refresh()
-        msg = f"Moved {plural(report.trashed, 'file')} to the Trash ({human_size(report.freed)} freed once emptied)."
-        if report.cancelled:
-            msg = "Stopped. " + msg
-        if report.skipped:
-            msg += f" {len(report.skipped)} left alone; see History."
-        self.status.setText(msg + " Undo any time from History.")
-        self._trash_done(report)
-
-    def _trash_done(self, report) -> None:
-        """Step 5 of Duplicates: what moved, the space each drive gets back once its Trash is emptied, Undo."""
-        w = self.dup_wizard
-        left = sum(len(v.result.groups) for v in self.dup_views if v.result is not None)
-        n = report.trashed
-        title = ("Stopped part-way. " if report.cancelled else "") + f"Moved {plural(n, 'file')} to the Trash"
-        body = (f"<b>{human_size(report.freed)}</b> comes back once you empty the Trash. Until then everything can "
-                "be put back; mediasweep never empties the Trash for you.")
-        extra: list[QWidget] = []
-        rows = sorted(report.space.values(), key=lambda s: s.name.lower())
-        if rows:
-            grid_host = QWidget()
-            grid = QGridLayout(grid_host)
-            grid.setContentsMargins(0, theme.SPACE["s"], 0, 0)
-            grid.setHorizontalSpacing(theme.SPACE["l"])
-            for col, head in enumerate(("Drive", "Moved", "Free now", "Free once emptied")):
-                grid.addWidget(widgets.label(head, "small"), 0, col)
-            for r, sp in enumerate(rows, 1):
-                grid.addWidget(widgets.label(sp.name, ""), r, 0)
-                grid.addWidget(widgets.label(f"{plural(sp.files, 'file')}, {human_size(sp.freed)}", ""), r, 1)
-                grid.addWidget(widgets.label(size_or_dash(sp.free_now), "muted"), r, 2)
-                grid.addWidget(widgets.label(size_or_dash(sp.free_after_empty), "keep"), r, 3)
-            grid.setColumnStretch(4, 1)
-            extra.append(grid_host)
-        if report.skipped:
-            extra.append(widgets.label(f"{plural(len(report.skipped), 'file')} left alone, for safety. "
-                                       "Details lists them and why.", "review", wrap=True))
-        actions = [("Undo", "", "undo-2", lambda: self._undo_from(w, report.batch_id)),
-                   ("Open Trash", "", "trash-2", lambda: QDesktopServices.openUrl(QUrl("trash:///")))]
-        if report.skipped:
-            actions.append(("Details…", "flat", "", lambda: self._trash_details(report)))
-        actions.append(("See in History", "flat", "history", lambda: self.show_page("history")))
-        if left:
-            actions.append((f"Review the rest ({left})", "primary", "", lambda: w.go(REVIEW)))
-        else:
-            actions.append(("Scan again", "primary", "scan-search", lambda: w.go(CHOOSE)))
-        w.has_results = bool(left)
-        self.update_badges()
-        if self.tidy is not None:
-            actions = [(t, "" if k == "primary" else k, i, f) for t, k, i, f in actions] + self._tidy_action()
-        w.done.show_result(title, body, actions, ok=not report.skipped, extra=extra)
-        w.go(DONE)
-
-    def _trash_details(self, report) -> None:
-        self._done_dialog = TrashDoneDialog(report, self)
-        self._done_dialog.open()
-
-    def _main_menu(self) -> QMenu:
-        m = QMenu(self)
-        for item in (
-                ("Scan a folder for duplicates…", "folder-open", "Ctrl+O", self.home.choose_folder),
-                ("Add subtitles to videos…", "subtitles", "", self.renamer.add_subtitles),
-                ("Undo the last change…", "undo-2", "Ctrl+Z", self.undo_last),
-                None,
-                ("Keyboard shortcuts", "keyboard", "F1", self.show_shortcuts),
-                ("Settings", "settings", "Ctrl+,", lambda: self.show_page("settings")),
-                ("About mediasweep", "info", "", self._about),
-                ("Open error log folder", "file-text", "", errors.open_log_folder),
-                None,
-                ("Quit", "x", "Ctrl+Q", self.close)):
-            if item is None:
-                m.addSeparator()
-                continue
-            text, icon_name, keys, fn = item
-            a = m.addAction(icon(icon_name, "text"), text, fn)
-            if keys:
-                a.setShortcut(QKeySequence(keys))
-                a.setShortcutContext(Qt.WidgetShortcut)   # shown in the menu; the window's QShortcuts do the work
-        return m
-
     def toast(self, text: str, kind: str = "info", action=None) -> None:
         self.toaster.show(text, kind, action)
-
-    def show_shortcuts(self) -> None:
-        from .shortcuts import ShortcutsDialog
-
-        self._shortcuts = ShortcutsDialog(self)
-        self._shortcuts.open()
-
-    def last_batch(self):
-        """The newest change that can still be undone, or None."""
-        return next((b for b in self.history.batches() if b.status in ("done", "partly done", "partly restored")),
-                    None)
-
-    def undo_last(self) -> None:
-        b = self.last_batch()
-        if b is None:
-            self.toast("Nothing to undo: every change so far has been undone, or nothing has been changed yet.")
-            return
-        if QMessageBox.question(
-                self, "Undo", f"Undo “{b.title}” ({b.count:,} files)?\n\nEverything goes back where it was. "
-                "Files you've changed since are left alone.",
-                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
-            return
-        self.undo_batch(b.id)
-
-    def focus_filter(self) -> None:
-        """Ctrl+F: the filter box of the list on this page."""
-        page = self.stack.currentWidget()
-        boxes = [w for w in page.findChildren(QLineEdit) if w.isVisibleTo(page)
-                 and "filter" in (w.placeholderText() + w.accessibleName()).casefold()]
-        if boxes:
-            boxes[0].setFocus(Qt.ShortcutFocusReason)
-            boxes[0].selectAll()
-
-    def open_settings(self) -> None:
-        self.show_page("settings")
-
-    def _about(self) -> None:
-        QMessageBox.about(
-            self, "About mediasweep",
-            f"<b>mediasweep {__version__}</b><br>Find duplicates, rename movies & TV and sort photos, "
-            "with a preview before every change and undo for every batch.<br><br>MIT licence."
-            "<hr><b>Movie and TV information</b><br>"
-            "This product uses the TMDB API but is not endorsed or certified by TMDB. "
-            "Titles, episode names and posters come from "
-            "<a href='https://www.themoviedb.org/'>The Movie Database (TMDB)</a>."
-            "<hr><b>Map tiles</b> (only if turned on) © <a href='https://www.openstreetmap.org/copyright'>"
-            "OpenStreetMap</a> contributors."
-            "<hr><b>Place names</b><br>Suburbs and Localities 2021 © Australian Bureau of Statistics (CC BY 4.0); "
-            "<a href='https://www.geonames.org/'>GeoNames</a> (CC BY 4.0). Looked up offline: photo locations "
-            "never leave this computer.")
 
     # Remembered state ---------------------------------------------------------
 

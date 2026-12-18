@@ -8,7 +8,8 @@ from test_photos_ui import Panel, _jpeg
 from mediasweep.core.config import Config
 from mediasweep.core.photos import metadata
 from mediasweep.ui.photo_cards import ROLE_CARD, pill_rect
-from mediasweep.ui.photos_view import PhotosView, when
+from mediasweep.ui.photo_common import when
+from mediasweep.ui.photos_view import PhotosView
 
 pytestmark = pytest.mark.ui
 

@@ -151,8 +151,13 @@ src/mediasweep/
                          DrivesPanel moved into the current wizard's Choose slot; duplicate scan/trash drive dup_wizard
                          directly (done step replaces the old popup; TrashDoneDialog is its Details…); renamer/photos
                          report via their stage/progressed/said signals (_wire/_view_stage); badges every 1 s; stats
-                         saved after each duplicate scan. files_wizard (no drives panel). tidy_drive/tidy_next/
-                         tidy_stop: self.tidy = {drive, step} over TIDY; TidyBar on the three tool pages
+                         saved after each duplicate scan. files_wizard (no drives panel). MainWindow mixes in:
+    main_dupes.py        DuplicatesMixin: start_scan/pause/cancel, _on_finished/_on_failed, trash_selected ->
+                         ConfirmTrashDialog -> TrashJob -> _trash_done (Done step)
+    main_tidy.py         TidyMixin: tidy_drive/tidy_next/tidy_stop, self.tidy = {drive, step} over TIDY; TidyBar on the
+                         three tool pages; drive_tool
+    main_menu.py         MenuMixin: _main_menu (sidebar ☰), undo_last, show_shortcuts, focus_filter, About
+                         (mixins are plain classes before QMainWindow; patch dialogs on their own class, not on main_window)
     drives_panel.py      drive list (polls /proc/self/mountinfo every 2 s), extra folders, exclusions
     dupes_view.py        ExactDupesView(kind="exact"|"similar"|"versions"): tree + preview pane; trash_requested,
                          remove_paths(). DuplicateScanJob(similar=, versions=) fills DupResult.similar/.versions;
@@ -191,6 +196,10 @@ src/mediasweep/
                          Rename/Merge/Split here/Reset) + Photos|List|Map|Before & after tabs, sliders re-split live,
                          PlacesDialog, Sort. self.events (QTreeWidget, hidden) stays the source of truth for events;
                          event_cards shares its model + selection. apply_btn lives in the view's bottom bar
+    photo_events.py      EventsMixin for PhotosView: regroup (events -> sort plan, list, map), _summary, Rename/Merge/
+                         Split here/Reset
+    photo_common.py      thumbnail (row thumbnails), PathLabel (middle-elided), when/count_text/details
+    places_dialog.py     PlacesDialog (one-time place-name download)
     photo_cards.py       EventCards (event rows as cards: 2x2 mosaic, place, when(), counts, flags, Sort/Skip pill ticks
                          the whole event via PreviewModel.setData; data in ROLE_CARD) and PhotoGrid (thumbnails of the
                          PreviewTable's proxy, shared selection, companions hidden, badge/Enter/X ticks one photo,
@@ -375,3 +384,6 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - **Error log**: unexpected errors (UI thread, worker threads, background jobs, start-up) are written to a private,
   redacted log and shown once in a plain dialog (Copy details, Open log folder); hard crashes are caught by
   faulthandler and mentioned on the next start. Main menu > Open error log folder. 311 tests + 6 fs.
+- **UI split**: main_window.py (851 -> ~480 lines) and photos_view.py (807 -> ~460) split into mixins and helper
+  modules (main_dupes, main_tidy, main_menu, photo_events, photo_common, places_dialog); no behaviour change.
+  311 tests + 6 fs.
