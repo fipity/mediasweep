@@ -396,3 +396,4 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - **Similar videos**: Duplicates > Also look for: Similar videos (needs ffmpeg, off by default:
   config.find_similar_videos). Re-encoded/resized copies of a clip, shown in the "Similar photos & videos" tab.
   Card detail lines drop the size before cutting the details. 316 tests + 6 fs.
+- **0.6.0 released**: first release since 0.3.7 (redesign, phone import, error log, similar videos).
