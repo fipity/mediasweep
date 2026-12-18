@@ -22,11 +22,13 @@ marked done/failed. Guarantees:
 
 from __future__ import annotations
 
+import errno
 import os
 import stat
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from . import applog
 from .drives import Drive
 from .fsnames import family, name_key
 from .fsops import copy_verified, fsync_dir, hash_file, rename_noreplace
@@ -326,8 +328,8 @@ def _remux(m: FileMove, history: History, batch: int, seq: int, trasher: Trasher
     try:  # keep the original's date and permissions
         os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
         os.chmod(tmp, stat.S_IMODE(st.st_mode))
-    except OSError:
-        pass
+    except OSError:   # FAT/exFAT can't take every mode; the file itself is fine
+        applog.warn("Couldn't give %s the original's date or permissions", m.dst)
     # The new file is verified. Now: original -> Trash, new file -> its name.
     try:
         t = trasher.trash(m.src)
@@ -470,7 +472,9 @@ def _undo_mkdir(op: Op, by_uuid: dict[str, Drive], history: History) -> None:
         return
     try:
         os.rmdir(os.path.join(drive.mountpoint, op.src_rel))  # only succeeds if empty
-    except OSError:
+    except OSError as exc:
+        if exc.errno not in (errno.ENOTEMPTY, errno.EEXIST, errno.ENOENT):   # not empty / gone: expected
+            applog.warn("Undo couldn't remove the folder %s", op.src_rel)
         return
     history.set_op_status(op.id, RESTORED)
 
@@ -483,6 +487,7 @@ def _undo_rmdir(op: Op, by_uuid: dict[str, Drive], history: History) -> None:
     try:
         os.makedirs(path, exist_ok=True)
     except OSError:
+        applog.warn("Undo couldn't recreate the folder %s", op.src_rel)
         return
     history.set_op_status(op.id, RESTORED)
 

@@ -4,6 +4,7 @@ by the tool pages; the duplicate scan bar sits at the bottom of the Duplicates p
 from __future__ import annotations
 
 import os
+import traceback
 
 from PySide6.QtCore import QByteArray, QEasingCurve, QPropertyAnimation, Qt, QThreadPool, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
@@ -13,6 +14,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..core.config import Config
+from ..core import applog
 from ..core.dupes import similar_videos
 from ..core.drives import Drive
 from ..core.dupes.trash_runner import recover_interrupted
@@ -20,7 +22,7 @@ from ..core.eta import Eta
 from ..core.history import History
 from ..core.scanner import ScanControl
 from ..core.scanstats import StatsStore
-from . import theme, widgets
+from . import errors, theme, widgets
 from .drives_panel import DrivesPanel
 from .dupes_view import ExactDupesView
 from .history_view import HistoryView
@@ -409,8 +411,9 @@ class MainWindow(DuplicatesMixin, TidyMixin, MenuMixin, QMainWindow):
         try:
             if recover_interrupted(self.history, drives):
                 self.history_view.reload()
-        except Exception:  # recovery must never stop the app from starting
-            pass
+        except Exception:  # recovery must never stop the app starting, but it must not fail unseen either
+            self.history_view.reload()
+            errors.show_failure(traceback.format_exc(), "checking a change that was interrupted last time", self)
         mounted = {d.uuid for d in drives}
         gone = {u for u in self.scanned_drives if u not in mounted}
         if gone:
@@ -437,8 +440,8 @@ class MainWindow(DuplicatesMixin, TidyMixin, MenuMixin, QMainWindow):
         })
         try:
             ui_state.save(st)
-        except OSError:
-            pass   # nice to have: never stop the window closing
+        except OSError:   # nice to have: never stop the window closing
+            applog.warn("Couldn't save the window's state", once="ui-state-save")
 
     def restore_state(self) -> dict:
         """Called by app.py before the window shows (tests start from a fresh window)."""
@@ -479,7 +482,7 @@ class MainWindow(DuplicatesMixin, TidyMixin, MenuMixin, QMainWindow):
         try:
             ui_state.save(st)
         except OSError:
-            pass
+            applog.warn("Couldn't remember that the welcome was seen", once="ui-state-save")
 
     def closeEvent(self, event) -> None:
         self.save_state()

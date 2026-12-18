@@ -91,3 +91,42 @@ def test_job_failure_shows_dialog_and_menu_opens_log_folder(reporter, qtbot, mon
     action = next(a for a in w.sidebar.menu_btn.menu().actions() if a.text() == "Open error log folder")
     action.trigger()
     assert opened == [str(applog.log_dir())] and applog.log_dir().is_dir()
+
+
+def test_failed_crash_recovery_is_shown_once(reporter, qtbot, monkeypatch):
+    from mediasweep.ui import main_window as mw
+
+    w = MainWindow()
+    qtbot.addWidget(w)
+    reporter.window = w
+
+    def broken(history, drives, trasher=None):
+        raise RuntimeError("history.db is locked")
+
+    with monkeypatch.context() as m:
+        m.setattr(mw, "recover_interrupted", broken)
+        w._on_drives_changed([])
+        assert reporter.dialog is not None
+        assert "while checking a change that was interrupted last time" in reporter.dialog.message.text()
+        assert reporter.dialog.summary.text() == "RuntimeError: history.db is locked"
+        w._on_drives_changed([])                       # every drive plug-in retries: still one dialog, one report
+        assert len(reporter.dialog.reports) == 1
+    assert applog.log_path().read_text().count("history.db is locked") >= 2   # but each try is in the log
+
+
+def test_thumbnail_errors_are_logged_once(qtbot, monkeypatch, tmp_path):
+    from mediasweep.core.media import thumbs
+    from mediasweep.ui import thumb_loader
+
+    applog.setup()
+    applog._warned.discard("thumb:ZeroDivisionError")
+    with monkeypatch.context() as m:
+        m.setattr(thumbs, "make", lambda p: 1 / 0)
+        sig = thumb_loader._Signals()
+        got = []
+        sig.done.connect(lambda p, out: got.append(out))
+        for name in ("a.mp4", "b.mp4"):
+            thumb_loader._Job(str(tmp_path / name), sig).run()
+    assert got == [None, None]
+    log = applog.log_path().read_text()
+    assert log.count("Couldn't make a thumbnail") == 1 and "ZeroDivisionError" in log

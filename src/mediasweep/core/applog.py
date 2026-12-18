@@ -159,6 +159,21 @@ def report(tb: str, where: str = "", version: str = "") -> ErrorReport:
     return rep
 
 
+_warned: set[str] = set()
+
+
+def warn(message: str, *args, once: str | None = None, exc: bool = True) -> bool:
+    """Something went wrong that the app works around (a thumbnail, a fallback, a nice-to-have file): write it to
+    the log as a warning, with the current exception's traceback when `exc` and one is being handled. With `once`,
+    only the first warning with that key is written this session. True if it was written."""
+    if once is not None:
+        if once in _warned:
+            return False
+        _warned.add(once)
+    logging.getLogger(LOGGER).warning(message, *args, exc_info=exc and sys.exc_info()[0] is not None)
+    return True
+
+
 def report_exception(exc_type, exc, tb, where: str = "", version: str = "") -> ErrorReport:
     return report("".join(traceback.format_exception(exc_type, exc, tb)), where, version)
 

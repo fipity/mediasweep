@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
 )
 
+from ..core import applog
 from ..core.dupes import similar_videos
 from ..core.dupes.exact import DupFile, DupGroup
 from ..core.dupes.rules import can_select
@@ -62,7 +63,8 @@ def _load_with_pillow(path: str) -> tuple[QPixmap, QSize]:
             data = im.tobytes()
             img = QImage(data, im.width, im.height, 4 * im.width, QImage.Format_RGBA8888).copy()
         return QPixmap.fromImage(img), real
-    except Exception:
+    except Exception as exc:
+        applog.warn("Compare couldn't open %s", path, once=f"compare-open:{type(exc).__name__}")
         return QPixmap(), QSize()
 
 
@@ -82,7 +84,8 @@ def sharpness(path: str) -> float | None:
             return None
         lap = (a[1:-1, :-2] + a[1:-1, 2:] + a[:-2, 1:-1] + a[2:, 1:-1] - 4 * a[1:-1, 1:-1])
         return float(lap.var())
-    except Exception:
+    except Exception as exc:
+        applog.warn("Compare couldn't measure the sharpness of %s", path, once=f"sharpness:{type(exc).__name__}")
         return None
 
 

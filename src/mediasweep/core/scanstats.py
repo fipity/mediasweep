@@ -14,6 +14,7 @@ from collections import defaultdict
 from dataclasses import asdict, dataclass, field
 
 from . import paths
+from . import applog
 from .drives import Drive, drive_for_path
 
 CATEGORIES = ("Photos", "Videos", "Music", "Documents", "Archives", "Other")
@@ -97,8 +98,11 @@ class StatsStore:
             with open(self.path, encoding="utf-8") as fh:
                 raw = json.load(fh)
             self.stats = {u: DriveStats(**v) for u, v in raw.items()}
+        except FileNotFoundError:
+            self.stats = {}
         except (OSError, ValueError, TypeError):
             self.stats = {}
+            applog.warn("Home's drive numbers couldn't be read; they come back after the next scan", once="stats-load")
 
     def update(self, new: dict[str, DriveStats]) -> None:
         self.stats.update(new)

@@ -101,3 +101,63 @@ def test_previous_crash_is_handed_over_once():
     assert applog.crash_path().read_text() == ""
     assert applog.take_previous_crash() == ""
     assert "closed unexpectedly last time" in applog.log_path().read_text()
+
+
+def test_warn_once_with_traceback_and_redacted():
+    applog.setup()
+    applog._warned.discard("k")
+    try:
+        open(f"{Path.home()}/no/such/file")
+    except OSError:
+        assert applog.warn("Couldn't open %s", f"{Path.home()}/no/such/file", once="k")
+        assert not applog.warn("Couldn't open %s", "again", once="k")
+    applog.warn("plain note", exc=False)
+    log = applog.log_path().read_text()
+    assert "WARNING mediasweep: Couldn't open ~/no/such/file" in log and "FileNotFoundError" in log
+    assert "again" not in log and "plain note" in log
+    assert str(Path.home()) + "/" not in log
+
+
+def test_corrupt_state_files_are_logged_not_fatal():
+    from mediasweep.core.scanstats import StatsStore
+    from mediasweep.ui import ui_state
+
+    applog.setup()
+    for k in ("ui-state-load", "stats-load"):
+        applog._warned.discard(k)
+    assert ui_state.load() == {} and StatsStore().stats == {}          # missing files: normal, nothing logged
+    assert "WARNING" not in applog.log_path().read_text()
+    Path(ui_state.path()).parent.mkdir(parents=True, exist_ok=True)
+    Path(ui_state.path()).write_text("{not json")
+    s = StatsStore()
+    Path(s.path).parent.mkdir(parents=True, exist_ok=True)
+    Path(s.path).write_text("[1, 2")
+    assert ui_state.load() == {} and StatsStore().stats == {}
+    log = applog.log_path().read_text()
+    assert "window state couldn't be read" in log and "drive numbers couldn't be read" in log
+
+
+def test_undo_folder_problems_are_logged(tmp_path):
+    from conftest import make_drive, write
+
+    from mediasweep.core import executor
+    from mediasweep.core.history import DONE, Op
+
+    applog.setup()
+    d = make_drive(tmp_path / "usb", "USB-1")
+    write(tmp_path / "usb" / "Photos", "a file where the folder should come back")
+    seen = []
+
+    class FakeHistory:
+        def set_op_status(self, op_id, status, error=None):
+            seen.append(status)
+
+    op = Op(1, 1, 1, "rmdir", DONE, "USB-1", "", "Photos/2024", None, None, 0, 0, None)
+    executor._undo_rmdir(op, {"USB-1": d}, FakeHistory())        # can't: "Photos" is a file
+    (tmp_path / "usb" / "Busy").mkdir()
+    write(tmp_path / "usb" / "Busy" / "new.jpg", "added since")
+    executor._undo_mkdir(Op(2, 1, 2, "mkdir", DONE, "USB-1", "", "Busy", None, None, 0, 0, None),
+                         {"USB-1": d}, FakeHistory())             # not empty: expected, not logged
+    assert seen == []
+    log = applog.log_path().read_text()
+    assert "Undo couldn't recreate the folder Photos/2024" in log and "Busy" not in log

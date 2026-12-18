@@ -132,7 +132,8 @@ src/mediasweep/
     applog.py            error log: data/errors/mediasweep.log (rotating 3 x 1 MiB, dir 0700, files 0600), every line
                          through redact() (home -> ~, user in /run/media|/media -> <user>, api_key/token/password/
                          Bearer blanked); report(tb, where) -> ErrorReport(summary, details, key); install_hooks
-                         (sys + threading excepthook); crash.log via faulthandler, take_previous_crash() on next start
+                         (sys + threading excepthook); crash.log via faulthandler, take_previous_crash() on next start;
+                         warn(msg, *args, once=key) = a worked-around problem as a WARNING (+ traceback), once per key
   ui/                    PySide6 only
     theme.py             THE design system: Colours (LIGHT/DARK, WCAG AA checked by tests), SPACE, RADIUS, TYPE,
                          MOTION_MS; ThemeManager (Fusion + palette + generated stylesheet; follows Qt colorScheme live,
@@ -275,6 +276,8 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
   relative to their drive; copy_move also stores dst_drive_uuid and trash_rel (original's Trash spot).
 - Unexpected errors: a job's `failed` handler calls `errors.show_failure(tb, "what it was doing", self)`; never put
   a raw traceback in a QMessageBox. Anything written to the error log goes through applog (redacted).
+  Never swallow an error silently: an expected fallback gets a comment saying why (unknown language code, FUSE without
+  dir fsync, missing optional file); anything else calls applog.warn(..., once=...) or shows it via errors.
 - New tools should: build a Plan with make_move -> validate -> show PreviewTable -> ApplyJob ->
   reload History. In the UI: a view with stage/progressed/said signals inside a ToolWizard (main_window._wire). Never call os.rename/shutil.move directly.
 - FAT/exFAT can't store dates before 1980 and keep mtimes to 2 s; compare with tolerance.
@@ -397,3 +400,6 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
   config.find_similar_videos). Re-encoded/resized copies of a clip, shown in the "Similar photos & videos" tab.
   Card detail lines drop the size before cutting the details. 316 tests + 6 fs.
 - **0.6.0 released**: first release since 0.3.7 (redesign, phone import, error log, similar videos).
+- **Silent failures logged**: a failed crash recovery (start / drive plug-in) is shown once and logged each try;
+  remux losing the original's date/permissions, undo of folders, HEIC loader, thumbnails, Compare, similar-photo
+  read errors, corrupt ui-state/drive-stats files and failed saves go to the log as warnings. 321 tests + 6 fs.

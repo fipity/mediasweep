@@ -20,6 +20,7 @@ import shutil
 import subprocess
 
 from .. import paths
+from .. import applog
 
 VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".wmv", ".mpg", ".mpeg", ".mts", ".m2ts", ".ts", ".3gp",
               ".webm", ".flv", ".vob", ".mxf", ".insv", ".lrv"}
@@ -146,6 +147,7 @@ def enable_heif() -> bool:
             _heif = True
         except Exception:
             _heif = False
+            applog.warn("HEIC photos can't be opened: pillow-heif didn't load")
     return _heif
 
 

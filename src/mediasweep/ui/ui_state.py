@@ -7,6 +7,7 @@ import json
 import os
 
 from ..core import paths
+from ..core import applog
 
 FILE = "ui-state.json"
 
@@ -20,7 +21,10 @@ def load() -> dict:
         with open(path(), encoding="utf-8") as f:
             data = json.load(f)
         return data if isinstance(data, dict) else {}
+    except FileNotFoundError:
+        return {}
     except (OSError, ValueError):
+        applog.warn("The remembered window state couldn't be read; starting fresh", once="ui-state-load")
         return {}
 
 

@@ -19,6 +19,7 @@ from collections.abc import Callable
 
 import numpy as np
 
+from .. import applog
 from ..cache import HashCache
 from ..drives import Drive
 from ..media.thumbs import enable_heif
@@ -114,8 +115,9 @@ def find_similar(entries: list[FileEntry], drives: list[Drive], cache: HashCache
                     result.stale_drives.add(e.drive_uuid)
                     continue
                 cached = (None, 0, 0, b"")
-            except Exception:  # not an image Pillow can read (or a broken one)
+            except Exception as exc:  # not an image Pillow can read (or a broken one)
                 cached = (None, 0, 0, b"")
+                applog.warn("Similar photos: couldn't read %s", e.path, once=f"similar:{type(exc).__name__}")
             if cache:
                 cache.store_phash(e.drive_uuid, e.relpath, e.size, e.mtime_ns, *cached)
         h, w, ht, colour = cached

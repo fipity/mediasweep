@@ -10,6 +10,7 @@ from PySide6.QtCore import QObject, QRunnable, QSize, Qt, QThreadPool, Signal
 from PySide6.QtGui import QPixmap
 
 from ..core.media import thumbs
+from ..core import applog
 
 
 class _Signals(QObject):
@@ -25,8 +26,9 @@ class _Job(QRunnable):
     def run(self) -> None:
         try:
             out = thumbs.make(self.path)
-        except Exception:  # a thumbnail must never take anything down
+        except Exception as exc:  # a thumbnail must never take anything down
             out = None
+            applog.warn("Couldn't make a thumbnail for %s", self.path, once=f"thumb:{type(exc).__name__}")
         try:
             self.signals.done.emit(self.path, out)
         except RuntimeError:  # the app closed while this thumbnail was being made

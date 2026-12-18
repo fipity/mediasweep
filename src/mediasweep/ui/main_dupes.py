@@ -10,6 +10,7 @@ from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QGridLayout, QMessageBox, QWidget
 
+from ..core import applog
 from ..core.dupes import similar_videos
 from ..core.dupes.rules import LastCopyError
 from ..core.dupes.trash_runner import plan_trash
@@ -111,8 +112,8 @@ class DuplicatesMixin:
         try:
             self.stats.update(summarise(scan_res.entries, dup_res.groups, self._scan_roots, self.drives_panel.drives,
                                         skip=set(dup_res.stale_drives)))
-        except OSError:
-            pass  # the dashboard numbers are a nicety; never let them break a scan
+        except OSError:  # the dashboard numbers are a nicety; never let them break a scan
+            applog.warn("Couldn't save the drive numbers for Home", once="stats-save")
         msg = (f"Done: {len(scan_res.entries):,} files, {len(dup_res.groups):,} duplicate groups, "
                f"{human_size(dup_res.total_wasted)} wasted.")
         if dup_res.similar is not None:
