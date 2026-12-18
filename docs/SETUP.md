@@ -80,7 +80,7 @@ Tests never contact TMDB: `tests/fake_tmdb.py` stands in for it.
 
 ```bash
 packaging/build-deb.sh --check
-sudo apt install ./dist/mediasweep_0.6.0_amd64.deb
+sudo apt install ./dist/mediasweep_0.6.1_amd64.deb
 ```
 
 The script downloads wheels for mediasweep and its dependencies from PyPI into

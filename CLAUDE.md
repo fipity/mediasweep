@@ -403,3 +403,4 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - **Silent failures logged**: a failed crash recovery (start / drive plug-in) is shown once and logged each try;
   remux losing the original's date/permissions, undo of folders, HEIC loader, thumbnails, Compare, similar-photo
   read errors, corrupt ui-state/drive-stats files and failed saves go to the log as warnings. 321 tests + 6 fs.
+- **0.6.1 released**: the silent-failure logging.

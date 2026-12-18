@@ -1,32 +1,16 @@
 ## What's new in @VERSION@
 
-This is the first release since 0.3.7, so it includes 0.4 and 0.5, which were never published on their own.
+A fix release: problems the app used to work around without a word are now recorded.
 
-**New look.** The same engine and the same safety rules underneath:
+- If the app can't finish checking a change that a crash or power cut interrupted, it now says so (once),
+  instead of carrying on silently. Look in History to see where that change stands.
+- Other worked-around problems go to the error log (`~/.local/share/mediasweep/errors/`) as warnings:
+  a video with subtitles added that couldn't keep the original's date, Undo that couldn't put a folder back,
+  HEIC support failing to load, thumbnails or Compare pictures that couldn't be made, and settings files
+  that couldn't be read or saved. As before, your home folder, user name and keys are hidden in the log.
 
-- A sidebar with Home, the three tools, Files, History and Settings. Home shows each drive's space,
-  duplicates and what you could free, and **Tidy this drive** walks through all three tools.
-- Every tool goes Choose → Scan → Review → Apply → Done, with Pause/Cancel, time left and Undo.
-- Duplicates as cards with Keep/Trash on each copy; Movies & TV as one row per title with its poster;
-  photo events as cards with a photo grid; **Before & after** trees for any change.
-- **Quick Look** (Space), right-click menus, keyboard shortcuts (F1), drop folders on any page, Ctrl+Z
-  to undo the last change.
-- Light and dark themes following Ubuntu's setting, and names for screen readers on every control.
-
-**Similar videos.** Duplicates › Also look for › *Similar videos* finds the same clip re-encoded or
-resized (a phone's original and the copy sent through a chat app). Needs `ffmpeg`. Off by default: the
-first scan of many videos takes a while, later scans reuse what was learned. Nothing is ticked until
-you look, and the last copy is always kept.
-
-**Import from phone.** Photos & Videos › *Import from phone…* copies new photos and videos off an
-Android phone connected by USB (file transfer mode), sorted into events. The phone itself is never
-changed, and what was imported before is skipped. This is new: if your phone doesn't show up or
-something looks wrong, please open an issue.
-
-**When something goes wrong.** Unexpected errors now show a plain message with *Copy details* and
-*Open log folder*, and are kept in `~/.local/share/mediasweep/errors/`. Your home folder, user name and
-any keys are hidden in the log, so it's safe to attach to an issue. If the app ever closes suddenly,
-it says so the next time it starts.
+New in 0.6.0, if you're coming from 0.3.7: the new look, **similar videos**, **import from phone** and the
+error dialog. See the 0.6.0 release for details.
 
 ## Install (Ubuntu 26.04, 64-bit PC)
 
