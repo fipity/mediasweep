@@ -1,12 +1,12 @@
 ## What's new in @VERSION@
 
-A speed release: the first scan for **similar videos** (Duplicates › Also look for) is about 3× faster.
+Another speed release for **similar videos** (Duplicates › Also look for).
 
-- Each video is decoded with one thread, which is much quicker for a single frame, and up to 8 at once instead of 3.
-- Only videos of about the same length *and* shape are compared (an upright clip can't be a copy of a wide one).
-- The middle frame is looked at first; the other four are read only when that frame could match.
+- Video lengths are now read several at once instead of one by one: about 6× faster
+  (400 videos: 23 s → 3.4 s). On a big library this was most of the wait before any frame was compared.
+- If a drive is unplugged during that step, its videos are left out of the results and read again next time.
 
-The same copies are found as before; later scans reuse what was learned, as in 0.6.1.
+Coming from 0.6.1: 0.6.2 made the frame comparison itself about 3× faster.
 
 New in 0.6.0, if you're coming from 0.3.7: the new look, **similar videos**, **import from phone** and the
 error dialog. See the 0.6.0 release for details.

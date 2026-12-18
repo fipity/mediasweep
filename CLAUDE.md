@@ -413,3 +413,4 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - **0.6.2 released**: the faster similar-videos scan.
 - **Parallel video lengths**: ffprobe runs WORKERS at once too; 400 videos 22.9 s -> 3.4 s. A drive unplugged while
   reading lengths is marked stale and nothing of it is cached. 325 tests + 6 fs.
+- **0.6.3 released**: video lengths read in parallel.
