@@ -44,10 +44,12 @@ src/mediasweep/
     dupes/similar.py     fingerprint (Pillow: dHash 9x8 + 3x3 colour layout, EXIF rotation; too plain -> None),
                          similar_pairs (numpy blocks: hamming <= threshold AND aspect AND colour), find_similar
                          (cache.phash table, union-find groups, kind="similar")
-    dupes/similar_videos.py find_similar_videos: ffprobe length (+ rotation) for every video, then only videos with
-                         a partner of about the same length (max(0.5 s, 1 %)) get 5 frames (10..90 %, exact seek,
-                         32x32 rgb24 to a pipe, WORKERS ffmpeg at once, batches so Pause works) -> dHash + colour like
-                         photos; similar = >= 3 detailed frames, all but 1 within threshold. cache.vhash. Groups are
+    dupes/similar_videos.py find_similar_videos: ffprobe length + shape (rotation applied) for every video; pairs of
+                         about the same length (max(0.5 s, 1 %)) and shape -> first look: middle frame only ->
+                         maybe_alike (GATE x tolerances; colour alone when plain) -> closer look: the other 4 frames
+                         (10..90 %) -> compare: >= 3 detailed frames, all but 1 within threshold. ffmpeg exact seek,
+                         -threads 1 (faster for one frame), WORKERS = min(8, cpus) at once, batches so Pause works;
+                         32x32 rgb24 to a pipe; dHash + colour like photos. cache.vhash frames = middle or all 5. Groups are
                          kind="similar" (shown with photos; noun(g) = photos|videos); files in versions groups and
                          extra exact copies excluded (one file in two tabs could lose both copies)
     dupes/versions.py    find_versions: guessit key (movie title+part, year-less joins a lone year; episode
@@ -404,3 +406,6 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
   remux losing the original's date/permissions, undo of folders, HEIC loader, thumbnails, Compare, similar-photo
   read errors, corrupt ui-state/drive-stats files and failed saves go to the log as warnings. 321 tests + 6 fs.
 - **0.6.1 released**: the silent-failure logging.
+- **Faster similar videos**: one decoding thread per ffmpeg and up to 8 at once (2.2x), a shape check, and a first
+  look at the middle frame before the other four; same groups. A made-up worst case (22 clips of ~10 s): 8.4 s ->
+  2.7 s, 110 -> 77 frames. 323 tests + 6 fs.

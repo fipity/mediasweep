@@ -120,8 +120,10 @@ All screenshots use the made-up demo folder (see *Try it with demo files*).
   same clip re-encoded or resized, such as a phone's original and the copy sent
   through a chat app. Videos of about the same length are compared at five
   moments with the same fingerprints as photos. Trimmed or edited clips aren't
-  found. Off by default: the first scan of many videos takes a while, later
-  scans reuse what was learned. *Keep the best quality* keeps the most pixels.
+  found. Only videos of about the same length and shape are decoded, the middle
+  frame first and the rest only if it could match. Off by default: the first
+  scan of many videos still takes a while, later scans reuse what was learned.
+  *Keep the best quality* keeps the most pixels.
 - **Compare…** (or double-click a photo) shows a group's photos side by side.
   The mouse wheel zooms and dragging moves, and every photo follows, so the same
   spot (eyes, focus, noise) is shown in each, even when their sizes differ.

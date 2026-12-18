@@ -6,9 +6,17 @@ of the way through look alike: each frame gets the same 64-bit dHash and 3x3 col
 all but one of the compared frames must be within `threshold` bits and close in colour. At least three frames must
 have enough detail to compare (black or plain frames don't count). Trimmed or edited clips are not found.
 
-Frames come from ffmpeg (exact seek, so copies with different keyframes are compared at the same moment), only for
-videos that have another video of about the same length; lengths come from ffprobe. Both are cached per file in
-cache.db (vhash). Read-only: ffmpeg/ffprobe only read the video, and the frames go to a pipe, never to disk.
+Doing as little as possible, because decoding video is slow (most of a phone library has another clip of about
+the same length by chance):
+1. ffprobe gives every video's length and shape (cheap). Only videos with a partner of about the same length AND
+   shape (portrait/landscape, aspect within ASPECT_TOLERANCE) go on.
+2. First look: just the middle frame of each of those.
+3. Closer look: the other four frames only for pairs whose middle frames are roughly alike (GATE x the usual
+   tolerances; colours alone when a frame is too plain for shapes), then the full comparison above.
+Frames come from ffmpeg with exact seek (copies with different keyframes are compared at the same moment) and one
+decoding thread per process (much quicker for a single frame), several processes at once. Lengths and frames are
+cached per file in cache.db (vhash; frames is the middle frame alone or all five). Read-only: ffmpeg/ffprobe only
+read the video, and the frames go to a pipe, never to disk.
 
 Like similar photos these are NOT copies: nothing is ticked until the user asks, and the last-copy guard keeps one.
 """
@@ -16,6 +24,7 @@ Like similar photos these are NOT copies: nothing is ticked until the user asks,
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import struct
@@ -30,16 +39,18 @@ from ..drives import Drive
 from ..media.thumbs import VIDEO_EXTS
 from ..scanner import DRIVE_GONE_ERRNOS, FileEntry, Progress, ScanControl, default_drive_present
 from .exact import DupFile, DupGroup, DupResult, collapse_hardlinks
-from .similar import COLOUR_TOLERANCE, MIN_DETAIL
+from .similar import ASPECT_TOLERANCE, COLOUR_TOLERANCE, MIN_DETAIL
 
 POSITIONS = (0.1, 0.3, 0.5, 0.7, 0.9)
+MIDDLE = 2                    # POSITIONS[MIDDLE] = 0.5: the first look
+GATE = 2                      # first look passes at up to GATE x the usual frame tolerances
 MIN_COMPARED = 3              # frames with detail in both videos
 ALLOWED_MISSES = 1            # frames that may differ (a fade, a shifted cut)
 LENGTH_TOLERANCE = (0.5, 0.01)  # seconds, fraction: max of the two
 MIN_DURATION = 1.0
 GRAB = 32                     # frames are taken at GRAB x GRAB pixels, then hashed
 TIMEOUT = 60
-WORKERS = 3                   # ffmpeg processes at once
+WORKERS = max(2, min(8, os.cpu_count() or 2))   # ffmpeg processes at once, one decoding thread each
 _FRAME = struct.Struct("<Q?27s")  # dHash, has detail, colour layout
 
 
@@ -85,7 +96,8 @@ def grab(path: str, at: float) -> bytes | None:
     if not exe:
         return None
     try:
-        r = subprocess.run([exe, "-nostdin", "-v", "error", "-ss", f"{at:.3f}", "-i", path, "-an", "-sn", "-dn",
+        r = subprocess.run([exe, "-nostdin", "-v", "error", "-threads", "1", "-ss", f"{at:.3f}", "-i", path,
+                            "-an", "-sn", "-dn",
                             "-frames:v", "1", "-vf", f"scale={GRAB}:{GRAB}:flags=area", "-pix_fmt", "rgb24",
                             "-f", "rawvideo", "-"], capture_output=True, timeout=TIMEOUT)
     except (OSError, subprocess.SubprocessError):
@@ -108,13 +120,31 @@ def frame_print(rgb: bytes) -> tuple[int, bool, bytes]:
     return bits, detail, colour
 
 
-def fingerprint(path: str, duration: float, grabber: Callable[[str, float], bytes | None] = grab) -> bytes:
-    """The frames at POSITIONS, packed for the cache. A frame ffmpeg can't give counts as having no detail."""
+def frames_at(path: str, duration: float, positions, grabber: Callable[[str, float], bytes | None] = grab) -> bytes:
+    """The frames at these fractions of the length, packed. A frame ffmpeg can't give counts as having no detail."""
     out = []
-    for f in POSITIONS:
+    for f in positions:
         rgb = grabber(path, duration * f)
         out.append(_FRAME.pack(*frame_print(rgb)) if rgb else _FRAME.pack(0, False, bytes(27)))
     return b"".join(out)
+
+
+def fingerprint(path: str, duration: float, grabber: Callable[[str, float], bytes | None] = grab,
+                middle: bytes | None = None) -> bytes:
+    """All the frames at POSITIONS, packed for the cache; `middle` (from the first look) isn't taken again."""
+    if middle is None:
+        return frames_at(path, duration, POSITIONS, grabber)
+    before = frames_at(path, duration, POSITIONS[:MIDDLE], grabber)
+    after = frames_at(path, duration, POSITIONS[MIDDLE + 1:], grabber)
+    return before + middle + after
+
+
+def is_full(frames: bytes | None) -> bool:
+    return frames is not None and len(frames) == len(POSITIONS) * _FRAME.size
+
+
+def middle_of(frames: bytes) -> bytes:
+    return frames if len(frames) == _FRAME.size else frames[MIDDLE * _FRAME.size:(MIDDLE + 1) * _FRAME.size]
 
 
 def unpack(frames: bytes) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -126,6 +156,24 @@ def unpack(frames: bytes) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 def same_length(a: float, b: float) -> bool:
     return abs(a - b) <= max(LENGTH_TOLERANCE[0], LENGTH_TOLERANCE[1] * max(a, b))
+
+
+def same_shape(a: tuple[int, int], b: tuple[int, int]) -> bool:
+    """Portrait vs landscape, roughly the same aspect. Unknown sizes don't rule anything out."""
+    if not (a[0] and a[1] and b[0] and b[1]):
+        return True
+    return abs(math.log((a[0] / a[1]) / (b[0] / b[1]))) <= ASPECT_TOLERANCE
+
+
+def maybe_alike(a: bytes, b: bytes, threshold: int) -> bool:
+    """First look: could these two be the same clip? Middle frames roughly alike. When either is too plain for its
+    shapes to count (a black frame, a fade), the colours alone decide: a copy shows the same picture at the same
+    moment, so a blank frame only matches a blank frame of about the same colour."""
+    (ha,), (da,), (ca,) = (x for x in unpack(middle_of(a)))
+    (hb,), (db,), (cb,) = (x for x in unpack(middle_of(b)))
+    if float(np.abs(ca - cb).mean()) > GATE * COLOUR_TOLERANCE:
+        return False
+    return not (da and db) or int(np.bitwise_count(ha ^ hb)) <= GATE * threshold
 
 
 def compare(a: bytes, b: bytes, threshold: int) -> int | None:
@@ -190,46 +238,52 @@ def find_similar_videos(entries: list[FileEntry], drives: list[Drive], cache: Ha
             prog.files, prog.bytes, prog.current, prog.done = n, prog.bytes + e.size, e.path, n
             progress(prog)
 
-    # Only videos with another of about the same length can match: fingerprint just those.
+    # Only videos with another of about the same length and shape can match.
     known.sort(key=lambda k: k[1])
-    candidates: set[int] = set()
+    near: list[tuple[int, int]] = []
     for i in range(len(known)):
-        j = i + 1
-        if j < len(known) and same_length(known[i][1], known[j][1]):
-            candidates.update((i, j))
-    todo = [i for i in sorted(candidates) if known[i][4] is None]
-    prog = Progress(phase="Comparing videos", total=len(todo))
-
-    def take(i: int) -> tuple[int, bytes]:
-        f, dur = known[i][0], known[i][1]
-        return i, fingerprint(f.entry.path, dur, grabber)
-
-    workers = max(1, workers)
-    done = 0
-    with ThreadPoolExecutor(workers) as pool:
-        for s in range(0, len(todo), workers):   # a batch at a time, so Pause and Cancel take effect quickly
-            control.checkpoint()
-            for i, frames in pool.map(take, todo[s:s + workers]):
-                f, dur, w, h, _ = known[i]
-                e = f.entry
-                known[i] = (f, dur, w, h, frames)
-                if cache:
-                    cache.store_vhash(e.drive_uuid, e.relpath, e.size, e.mtime_ns, dur, w, h, frames)
-                done += 1
-                if progress:
-                    prog.files, prog.current, prog.done = done, e.path, done
-                    progress(prog)
-
-    pairs: list[tuple[int, int, int]] = []
-    order = sorted(candidates)
-    for a_pos, i in enumerate(order):
-        for j in order[a_pos + 1:]:
+        for j in range(i + 1, len(known)):
             if not same_length(known[i][1], known[j][1]):
                 break     # sorted by length: nothing further can match
-            if known[i][4] and known[j][4]:
-                d = compare(known[i][4], known[j][4], threshold)
-                if d is not None:
-                    pairs.append((i, j, d))
+            if same_shape(known[i][2:4], known[j][2:4]):
+                near.append((i, j))
+    candidates = {i for pair in near for i in pair}
+    workers = max(1, workers)
+
+    def run(phase: str, todo: list[int], take: Callable[[int], bytes]) -> None:
+        """take(i) for each, `workers` at once, a batch at a time so Pause and Cancel take effect quickly."""
+        prog = Progress(phase=phase, total=len(todo))
+        done = 0
+        with ThreadPoolExecutor(workers) as pool:
+            for s in range(0, len(todo), workers):
+                control.checkpoint()
+                batch = todo[s:s + workers]
+                for i, frames in zip(batch, pool.map(take, batch)):
+                    f, dur, w, h, _ = known[i]
+                    e = f.entry
+                    known[i] = (f, dur, w, h, frames)
+                    if cache:
+                        cache.store_vhash(e.drive_uuid, e.relpath, e.size, e.mtime_ns, dur, w, h, frames)
+                    done += 1
+                    if progress:
+                        prog.files, prog.current, prog.done = done, e.path, done
+                        progress(prog)
+
+    # First look: the middle frame of each candidate.
+    run("Comparing videos: first look", [i for i in sorted(candidates) if known[i][4] is None],
+        lambda i: frames_at(known[i][0].entry.path, known[i][1], (POSITIONS[MIDDLE],), grabber))
+    maybe = [(i, j) for i, j in near if known[i][4] and known[j][4] and maybe_alike(known[i][4], known[j][4], threshold)]
+    # Closer look: all five frames, only where the middle frames say "could be".
+    closer = sorted({i for pair in maybe for i in pair if not is_full(known[i][4])})
+    run("Comparing videos: closer look", closer,
+        lambda i: fingerprint(known[i][0].entry.path, known[i][1], grabber, middle=middle_of(known[i][4])))
+
+    pairs: list[tuple[int, int, int]] = []
+    for i, j in maybe:
+        if is_full(known[i][4]) and is_full(known[j][4]):
+            d = compare(known[i][4], known[j][4], threshold)
+            if d is not None:
+                pairs.append((i, j, d))
 
     parent = {i: i for i in candidates}
 
