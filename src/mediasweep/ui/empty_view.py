@@ -82,7 +82,7 @@ class EmptyFoldersView(QWidget):
         self.control = ScanControl()
         job = EmptyScanJob(roots, self.drives_panel.drives, self.config, self.leftovers.isChecked(), self.control)
         job.signals.progress.connect(lambda *a: token == self._token and self.progressed.emit(*a))
-        job.signals.finished.connect(lambda plan: self._found(plan, token))
+        job.signals.finished.connect(lambda plan, gone: self._found(plan, gone, token))
         job.signals.cancelled.connect(lambda: self._stopped(token))
         job.signals.failed.connect(lambda tb: self._find_failed(tb, token))
         self._job = job
@@ -93,19 +93,24 @@ class EmptyFoldersView(QWidget):
         if self.control:
             self.control.cancel()
 
-    def _found(self, plan: Plan, token: int) -> None:
+    def _found(self, plan: Plan, gone: list[str], token: int) -> None:
         if token != self._token:
             return
         self.control = None
+        unplugged = ""
+        if gone:
+            one = len(gone) == 1
+            unplugged = (f"{' and '.join(gone)} {'was' if one else 'were'} unplugged while looking, so nothing was "
+                         f"found on {'it' if one else 'them'}. Plug {'it' if one else 'them'} in and look again.")
         if not plan.moves:
             self.preview.set_plan(None)
-            self.said.emit("No empty folders found there. Nothing to do.")
+            self.said.emit(unplugged or "No empty folders found there. Nothing to do.")
             self.stage.emit("choose")
             return
         drives = {m.src_drive.uuid for m in plan.moves}
         self.preview.set_plan(plan)
         self.status.setText(f"{plural(len(plan.moves), 'empty folder')} on {plural(len(drives), 'drive')}. "
-                            "Untick any you want to keep.")
+                            "Untick any you want to keep." + (f" {unplugged}" if unplugged else ""))
         self.stage.emit("review")
 
     def _stopped(self, token: int) -> None:

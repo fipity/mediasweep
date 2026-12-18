@@ -434,4 +434,6 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - **0.6.4 released**: read-only folder check.
 - **Empty folders**: its own page (Ctrl+6) and the last step of Tidy. Finds top-most empty folders (leftovers
   optional), never offers drive tops, chosen roots, home's special folders, libraries, projects or own folders;
-  removes them through the executor (leftovers to the Trash, rmdir ops), all undoable. 353 tests + 6 fs.
+  removes them through the executor (leftovers to the Trash, rmdir ops), all undoable. Phones (also gvfs folders
+  added by hand) are refused in find, validate and the executor; a row whose path now resolves elsewhere is skipped.
+  359 tests + 6 fs.

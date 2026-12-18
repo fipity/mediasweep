@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 
 from . import fsops
 from .drives import Drive, drive_for_path
-from .phones import PHONE_FSTYPES
+from .phones import PHONE_FSTYPES, gvfs_dir
 from .fsnames import FAT32_MAX_FILE, family, name_key, name_problems
 
 FREE_SPACE_MARGIN = 64 * 1024 * 1024  # leave some room on the target drive (at most this,
@@ -127,8 +127,19 @@ def _parent_problem(path: str, stop: str) -> str | None:
     return None
 
 
+PHONE_REFUSED = "Folders on a phone are never removed (phones are only copied from)"
+
+
+def on_phone(m: FileMove) -> bool:
+    """A phone row, also one added as a plain folder (gvfs lies on the system disk as far as lsblk knows)."""
+    g = os.path.normpath(gvfs_dir()).rstrip("/") + "/"
+    return m.src_drive.fstype in PHONE_FSTYPES or (m.src.rstrip("/") + "/").startswith(g)
+
+
 def _rmdir_problems(m: FileMove) -> list[str]:
     """An empty folder row: still a real folder, and every folder that changes is writable."""
+    if on_phone(m):
+        return [PHONE_REFUSED]
     try:
         st = os.lstat(m.src)
     except OSError:

@@ -34,7 +34,7 @@ from .fsnames import family, name_key
 from .fsops import copy_verified, fsync_dir, hash_file, rename_noreplace
 from .phones import is_phone
 from .history import DONE, FAILED, PENDING, RESTORED, SKIPPED, History, Op
-from .plan import FileMove, Plan, _Listing, make_move
+from .plan import PHONE_REFUSED, FileMove, Plan, _Listing, make_move, on_phone
 from .scanner import Cancelled, ScanControl
 from .trash import Trasher, read_trashinfo
 
@@ -157,12 +157,20 @@ def _trash(m: FileMove, history: History, batch: int, seq: int, trasher: Trasher
 
 
 ADDED_SINCE_PREVIEW = "Something was added since the preview"
+CHANGED_SINCE_PREVIEW = "The folder was moved or replaced since the preview"
 
 
 def _remove_folder(m: FileMove, history: History, batch: int, next_seq, trasher: Trasher,
                    report: ApplyReport) -> None:
     """An empty-folder row: check again that only the recorded leftovers and empty folders are there, send the
     leftovers to the Trash, then os.rmdir each folder, deepest first. Anything new leaves the whole row alone."""
+    if on_phone(m):
+        report.failed.append((m.src, PHONE_REFUSED))
+        return
+    if os.path.realpath(m.src) != m.info.get("real", m.src):
+        # a folder on the way there became a link (or it moved): it would now lead somewhere never previewed
+        report.failed.append((m.src, CHANGED_SINCE_PREVIEW))
+        return
     drive, fam = m.src_drive, family(m.src_drive.fstype)
     dirs = m.info.get("dirs", [m.src])
     want_dirs: dict[str, set[str]] = {}

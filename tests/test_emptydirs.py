@@ -186,3 +186,42 @@ def test_phone_drive_skipped(tmp_path, monkeypatch):
     monkeypatch.setattr(ed.os, "scandir", lambda p: walked.append(p) or real(p))
     res = ed.find_empty_dirs([str(tmp_path / "phone")], [phone], Config(), now_ns=LATER, drive_present=present)
     assert res.dirs == [] and walked == []
+
+
+def test_phone_folder_under_gvfs_never_offered(tmp_path, monkeypatch):
+    """A phone added as an extra folder lies on the system disk as far as lsblk knows: still never touched."""
+    gvfs = tmp_path / "gvfs"
+    monkeypatch.setenv("MEDIASWEEP_GVFS_DIR", str(gvfs))
+    d = make_drive(tmp_path, "SYS-1")
+    (gvfs / "mtp:host=Phone_123" / "Internal" / "DCIM").mkdir(parents=True)
+    (tmp_path / "plain").mkdir()
+    assert names(find(gvfs / "mtp:host=Phone_123", d), tmp_path) == []
+    assert names(find(tmp_path, d), tmp_path) == ["plain"]     # gvfs below a root is content, never entered
+
+
+def test_code_project_above_the_chosen_folder(tmp_path):
+    d = make_drive(tmp_path, "DISK-1")
+    write(tmp_path / "webapp" / "package.json", "{}")
+    (tmp_path / "webapp" / "src" / "uploads").mkdir(parents=True)
+    write(tmp_path / "webapp" / "src" / "main.js", "x")
+    assert names(find(tmp_path / "webapp" / "src", d), tmp_path) == []
+
+
+def test_drive_gone_on_second_root_drops_its_first_rows_too(tmp_path, monkeypatch):
+    d = make_drive(tmp_path, "DISK-1")      # roots go shortest first: "a" is walked before "second" fails
+    (tmp_path / "a" / "empty").mkdir(parents=True)
+    (tmp_path / "second" / "x").mkdir(parents=True)
+    gone = {"now": False}
+    real = os.scandir
+
+    def scandir(p):
+        if str(p).startswith(str(tmp_path / "second")):
+            gone["now"] = True
+            raise OSError(5, "Input/output error")
+        return real(p)
+    with monkeypatch.context() as m:
+        m.setattr(ed.os, "scandir", scandir)
+        res = ed.find_empty_dirs([str(tmp_path / "a"), str(tmp_path / "second")], [d], Config(), now_ns=LATER,
+                                 drive_present=lambda drive: not gone["now"])
+    assert res.stale_drives == {"DISK-1"}
+    assert res.dirs == [], [x.path for x in res.dirs]

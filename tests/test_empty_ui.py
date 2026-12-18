@@ -112,3 +112,14 @@ def test_tidy_ends_with_empty_folders(win, qtbot):
     assert labels == ["Finish tidying"]
     win.tidy_stop()
     assert win.empty_wizard.step != SCAN
+
+
+def test_unplugged_drive_is_said(win, qtbot, monkeypatch):
+    said = []
+    win.empty.said.connect(said.append)
+    with monkeypatch.context() as m:
+        m.setattr(emptydirs, "find_empty_dirs",
+                  lambda *a, **k: emptydirs.EmptyResult(stale_drives={"DISK-1"}))
+        win.empty.find([str(win.root)])
+        qtbot.waitUntil(lambda: bool(said), timeout=10000)
+    assert said == ["Data was unplugged while looking, so nothing was found on it. Plug it in and look again."]

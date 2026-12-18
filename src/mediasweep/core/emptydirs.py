@@ -24,7 +24,7 @@ from .config import Config
 from .drives import Drive, drive_for_path
 from .media.renamer import protected_dirs
 from .history import History
-from .phones import PHONE_FSTYPES
+from .phones import PHONE_FSTYPES, gvfs_dir
 from .plan import Plan, make_move
 from .photos.sorter import ProjectCheck
 from .scanner import (ALWAYS_SKIP_DIRS, Progress, ScanControl, default_drive_present, excludes_for_root,
@@ -113,6 +113,11 @@ class _Gone(Exception):
     pass
 
 
+
+def _under(path: str, folder: str) -> bool:
+    return path == folder or path.startswith(folder.rstrip("/") + "/")
+
+
 def _custom_icon(leftovers: list[str]) -> bool:
     for p in leftovers:
         if os.path.basename(p).lower() == "desktop.ini":
@@ -132,22 +137,26 @@ def find_empty_dirs(roots: list[str], drives: list[Drive], config: Config, *, le
     control = control or ScanControl()
     result = EmptyResult()
     protected = never_offered(list(roots), drives, config)
-    in_project = ProjectCheck(list(roots))
+    in_project = ProjectCheck([d.mountpoint for d in drives])  # a project above the chosen folder counts too
+    gvfs = os.path.normpath(gvfs_dir())
     now_ns = time.time_ns() if now_ns is None else now_ns
     prog = Progress(phase="Looking at folders")
 
     for root in normalise_roots(roots):
         drive = drive_for_path(root, drives)
-        if drive is None or drive.fstype in PHONE_FSTYPES or drive.uuid in result.stale_drives:
-            continue    # not on a known drive, or a phone (copy-only: never touched)
+        if (drive is None or drive.fstype in PHONE_FSTYPES or drive.uuid in result.stale_drives
+                or _under(root, gvfs)):
+            continue    # not on a known drive, or a phone (copy-only: never touched, even added as a folder)
         found: list[EmptyDir] = []
         try:
-            _walk(root, drive, config, leftovers, protected, in_project, control, result, prog, progress,
-                  drive_present, found)
+            _walk(root, drive, config, leftovers, gvfs, protected, in_project, control, result, prog,
+                  progress, drive_present, found)
         except _Gone:
             result.stale_drives.add(drive.uuid)
             continue
         result.dirs += found
+    # A drive that went away part way: none of its rows, not even from roots looked at before it went.
+    result.dirs = [d for d in result.dirs if d.drive.uuid not in result.stale_drives]
 
     for d in result.dirs:
         if _custom_icon(d.leftovers):
@@ -159,11 +168,11 @@ def find_empty_dirs(roots: list[str], drives: list[Drive], config: Config, *, le
     return result
 
 
-def _walk(root: str, drive: Drive, config: Config, leftovers: bool, protected: set[str], in_project,
+def _walk(root: str, drive: Drive, config: Config, leftovers: bool, gvfs: str, protected: set[str], in_project,
           control: ScanControl, result: EmptyResult, prog: Progress, progress, drive_present,
           found: list[EmptyDir]) -> None:
     """Post-order walk with an explicit stack; each folder becomes a _Node once its subfolders are done."""
-    excludes = excludes_for_root(root, list(config.excluded))
+    excludes = excludes_for_root(root, list(config.excluded)) + [gvfs]   # phones (gvfs) are never walked
     root_dev = os.stat(root).st_dev
     pending: dict[str, tuple[bool, list[str], list[str], int]] = {}
     nodes: dict[str, _Node] = {}
@@ -258,7 +267,7 @@ def build_plan(result: EmptyResult) -> Plan:
     """One row per top-most empty folder (action "rmdir"); the unticked ones start unticked."""
     moves = [make_move(d.path, d.path, [d.drive], action="rmdir", checked=not d.unticked,
                        info={"dirs": [*d.inner, d.path], "leftovers": list(d.leftovers), "details": _details(d),
-                             "unticked": d.unticked})
+                             "unticked": d.unticked, "real": os.path.realpath(d.path)})
              for d in result.dirs]
     n = len(moves)
     return Plan("empty-folders", f"Remove {n} empty folder{'s' if n != 1 else ''}", moves)

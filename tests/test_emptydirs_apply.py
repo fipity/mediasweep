@@ -133,3 +133,34 @@ def test_emptied_recently(w):
     now = time.time()
     assert ed.emptied_recently(w.h, [w.d], now=now) == {str(w.root / "Pics" / "2019"), str(w.root / "Pics")}
     assert ed.emptied_recently(w.h, [w.d], now=now + 10 * 86400) == set()
+
+
+def test_folder_swapped_for_a_link_after_preview(w, tmp_path):
+    write(w.root / "A" / "keep.txt", "k")
+    (w.root / "A" / "b").mkdir()
+    p = w.plan()
+    assert [os.path.basename(m.src) for m in p.moves] == ["b"]
+    (tmp_path / "X" / "b").mkdir(parents=True)
+    os.rename(w.root / "A", tmp_path / "A-moved")
+    os.symlink(tmp_path / "X", w.root / "A")
+    rep = ex.apply_plan(p, w.h, trasher=w.t)
+    assert (tmp_path / "X" / "b").is_dir()                     # never in the preview: left alone
+    assert rep.failed and rep.failed[0][1] == ex.CHANGED_SINCE_PREVIEW
+
+
+def test_phone_rows_refused(w, tmp_path, monkeypatch):
+    gvfs = tmp_path / "gvfs"
+    monkeypatch.setenv("MEDIASWEEP_GVFS_DIR", str(gvfs))
+    folder = gvfs / "mtp:host=Phone_1" / "DCIM" / "empty"
+    folder.mkdir(parents=True)
+    sys_disk = make_drive(tmp_path, "SYS-1")
+    phone = make_drive(tmp_path / "phone", "phone:p1", fstype="mtp")
+    (tmp_path / "phone" / "Old").mkdir()
+    rows = [ed.EmptyDir(str(folder), sys_disk, [], [], 0), ed.EmptyDir(str(tmp_path / "phone" / "Old"), phone, [], [], 0)]
+    p = validate(ed.build_plan(ed.EmptyResult(dirs=rows)), free_space=lambda dr: 10**12)
+    assert [m.problems for m in p.moves] == [[ex.PHONE_REFUSED], [ex.PHONE_REFUSED]]
+    for m in p.moves:
+        m.problems = []                                         # even if validate were skipped
+    rep = ex.apply_plan(p, w.h, trasher=w.t)
+    assert folder.is_dir() and (tmp_path / "phone" / "Old").is_dir()
+    assert [why for _, why in rep.failed] == [ex.PHONE_REFUSED, ex.PHONE_REFUSED]

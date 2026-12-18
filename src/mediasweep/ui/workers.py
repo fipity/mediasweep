@@ -310,7 +310,7 @@ class PlacesDownloadJob(QRunnable):
 
 class EmptyScanSignals(QObject):
     progress = Signal(str, int, int, str)   # phase, done, total (0 = unknown), path
-    finished = Signal(object)               # validated Plan
+    finished = Signal(object, object)       # validated Plan, names of drives unplugged while looking
     cancelled = Signal()
     failed = Signal(str)
 
@@ -336,7 +336,8 @@ class EmptyScanJob(QRunnable):
                 self.roots, self.drives, self.config, leftovers=self.leftovers, recently_emptied=ours,
                 control=self.control,
                 progress=lambda p: self.signals.progress.emit(p.phase, p.done, 0, p.current))
-            self.signals.finished.emit(validate(emptydirs.build_plan(res)))
+            gone = [d.display_name for d in self.drives if d.uuid in res.stale_drives]
+            self.signals.finished.emit(validate(emptydirs.build_plan(res)), gone)
         except Cancelled:
             self.signals.cancelled.emit()
         except Exception:
