@@ -132,8 +132,9 @@ class Trasher:
             return TrashLocation(os.path.join(admin, str(self.uid)), topdir, False)
         return TrashLocation(os.path.join(topdir, f".Trash-{self.uid}"), topdir, False)
 
-    def check_writable(self, path: str) -> str | None:
-        """None if `path` could be trashed; otherwise a human-readable reason."""
+    def check_writable(self, path: str, folder: bool = True) -> str | None:
+        """None if `path` could be trashed; otherwise a human-readable reason. folder=False checks only the
+        drive's Trash (for a whole drive: one file's own folder says nothing about the others)."""
         try:
             loc = self.location_for(path)
         except OSError as exc:
@@ -147,7 +148,7 @@ class Trasher:
         if not os.access(probe, os.W_OK):
             return f"Can't write a Trash folder on this drive ({probe} is read-only)"
         parent = os.path.dirname(os.path.abspath(path))
-        if not os.access(parent, os.W_OK | os.X_OK):
+        if folder and not os.access(parent, os.W_OK | os.X_OK):
             return f"No permission to move files out of {parent}"
         return None
 

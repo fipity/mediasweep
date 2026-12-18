@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from html import escape
 
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
@@ -11,6 +12,7 @@ from PySide6.QtWidgets import (
     QTreeWidgetItem, QVBoxLayout,
 )
 
+from ..core import fsops
 from ..core.dupes.trash_runner import TrashPlan, TrashReport
 from .fmt import human_size, short_home
 from . import theme
@@ -35,6 +37,11 @@ class ConfirmTrashDialog(QDialog):
         f.setBold(True)
         self.warning.setFont(f)
         self.warning.setVisible(bool(warning))
+        self.locked = QLabel(locked_text(plan))
+        self.locked.setWordWrap(True)
+        self.locked.setTextFormat(Qt.RichText)
+        theme.set_role(self.locked, "review")
+        self.locked.setVisible(bool(plan.locked))
 
         table = QTableWidget(len(plan.drives), 5)
         table.setAccessibleName("Space per drive")
@@ -92,11 +99,32 @@ class ConfirmTrashDialog(QDialog):
         lay = QVBoxLayout(self)
         lay.addWidget(head)
         lay.addWidget(self.warning)
+        lay.addWidget(self.locked)
         lay.addWidget(table)
         lay.addWidget(note)
         lay.addWidget(QLabel("<b>Files</b>"))
         lay.addWidget(files, 1)
         lay.addWidget(buttons)
+
+
+def locked_hint(plan: TrashPlan) -> str:
+    """Why those folders are read-only and what to do; the Windows explanation if any of them is on NTFS."""
+    fstypes = {s.fstype for s in plan.drives.values() if any(i.drive_uuid == s.uuid for i in plan.locked)}
+    return fsops.read_only_hint(next((t for t in fstypes if "ntfs" in t.lower()), next(iter(fstypes), "")))
+
+
+def locked_text(plan: TrashPlan, most: int = 5) -> str:
+    """Files left where they are because their folder is read-only: how many, which folders, why, what to do."""
+    n = plan.locked_files
+    if not n:
+        return ""
+    dirs = plan.locked_dirs
+    shown = "<br>".join(f"&nbsp;&nbsp;{escape(short_home(d))}" for d in dirs[:most])
+    more = f"<br>&nbsp;&nbsp;…and {len(dirs) - most} more" if len(dirs) > most else ""
+    hint = locked_hint(plan)
+    return (f"<b>{n} file{' stays' if n == 1 else 's stay'} where {'it is' if n == 1 else 'they are'}:</b> "
+            f"{'its folder is' if n == 1 and len(dirs) == 1 else 'their folders are'} read-only. {escape(hint)}"
+            f"<br>{shown}{more}")
 
 
 class TrashDoneDialog(QDialog):

@@ -4,6 +4,8 @@
   (Linux renameat2 RENAME_NOREPLACE, with a checked fallback for filesystems
   that don't support the flag).
 - copy_verified(): copy to a new file, fsync, re-read and compare BLAKE3 hashes.
+- locked_folder() / locked_destination(): a read-only folder nothing can be moved out of or into (checked before
+  a batch, so files there are left alone with a reason instead of failing one by one).
 """
 
 from __future__ import annotations
@@ -15,6 +17,36 @@ import shutil
 from collections.abc import Callable
 
 from blake3 import blake3
+
+READ_ONLY_FOLDER = "Its folder is read-only"
+READ_ONLY_DESTINATION = "The folder it goes into is read-only"
+
+
+def locked_folder(path: str) -> str | None:
+    """The folder holding `path` if files can't be moved out of it (or new ones made in it), else None."""
+    d = os.path.dirname(os.path.abspath(path))
+    return None if os.access(d, os.W_OK | os.X_OK) else d
+
+
+def locked_destination(path: str) -> str | None:
+    """The nearest existing folder on the way to `path` if it's read-only (missing folders below it would have
+    to be made in it)."""
+    d = os.path.dirname(os.path.abspath(path))
+    while not os.path.lexists(d) and os.path.dirname(d) != d:
+        d = os.path.dirname(d)
+    if not os.path.isdir(d):
+        return None     # a file in the way: plan.validate reports that
+    return None if os.access(d, os.W_OK | os.X_OK) else d
+
+
+def read_only_hint(fstype: str) -> str:
+    """Why a folder is read-only and what to do, for people."""
+    if "ntfs" in (fstype or "").lower():
+        return ("Windows marks folders it has customised (their own icon, or a Pictures or Music view) as read-only. "
+                "Windows ignores that, but Linux won't move files out of them. To allow it, clear the flag: "
+                "chmod u+w on the folder in a terminal, or attrib -r on it in Windows.")
+    return "To allow it, make the folder writable (chmod u+w on it in a terminal), or leave these files where they are."
+
 
 AT_FDCWD = -100
 RENAME_NOREPLACE = 1

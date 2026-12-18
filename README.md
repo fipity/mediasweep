@@ -281,6 +281,13 @@ earlier) and the free space you'll have once it's emptied, with an *Open Trash*
 button. mediasweep never empties the Trash itself: until you do, everything can
 be put back from History.
 
+Files in a **read-only folder** can't be moved out of it, so they're left where
+they are and the confirmation names the folders. On drives formatted for Windows
+(NTFS) this is usually a folder Windows has customised (its own icon, or a
+Pictures or Music view): Windows marks those read-only but ignores the mark,
+while Linux obeys it. To allow it, run `chmod u+w` on the folder (or `attrib -r`
+on it in Windows). Renames and moves flag such files in the preview too.
+
 ## Install (Ubuntu .deb)
 
 **Ubuntu 26.04:** download the `.deb` from the

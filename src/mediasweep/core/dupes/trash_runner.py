@@ -11,11 +11,13 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import stat
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from .. import fsops
 from ..drives import Drive
 from ..history import DONE, FAILED, PENDING, SKIPPED, History
 from ..scanner import Cancelled, ScanControl
@@ -46,6 +48,7 @@ class DriveSummary:
     trash_dir: str = ""       # for people: "your home Trash" or the folder
     problem: str | None = None
     trash_path: str = ""      # the real Trash folder (contains files/ and info/)
+    fstype: str = ""
     free_now: int | None = None
 
     @property
@@ -81,6 +84,12 @@ class TrashPlan:
     items: list[TrashItem] = field(default_factory=list)
     drives: dict[str, DriveSummary] = field(default_factory=dict)
     blocked: list[TrashItem] = field(default_factory=list)  # on a drive whose Trash can't be used
+    locked: list[TrashItem] = field(default_factory=list)   # in a read-only folder: left where they are
+    locked_dirs: list[str] = field(default_factory=list)    # those folders, as found when planning
+
+    @property
+    def locked_files(self) -> int:
+        return sum(len(i.paths) for i in self.locked)
 
     @property
     def total_files(self) -> int:
@@ -137,8 +146,8 @@ def plan_trash(groups: list[DupGroup], selected: set[str], drives: list[Drive],
             summ = plan.drives.get(uuid)
             if summ is None:
                 d = by_uuid.get(uuid)
-                summ = DriveSummary(uuid, d.display_name if d else uuid)
-                summ.problem = trasher.check_writable(f.path)
+                summ = DriveSummary(uuid, d.display_name if d else uuid, fstype=d.fstype if d else "")
+                summ.problem = trasher.check_writable(f.path, folder=False)   # each file's folder: below
                 if summ.problem is None:
                     loc = trasher.location_for(f.path)
                     summ.trash_dir = "your home Trash" if loc.is_home else loc.trash_dir
@@ -148,11 +157,21 @@ def plan_trash(groups: list[DupGroup], selected: set[str], drives: list[Drive],
             if summ.problem:
                 plan.blocked.append(item)
                 continue
+            locked = {d for d in map(fsops.locked_folder, item.paths) if d}
+            if locked:
+                plan.locked.append(item)       # its subtitles stay too: they only go with their video
+                plan.locked_dirs = sorted(locked.union(plan.locked_dirs))
+                continue
             summ.files += len(item.paths)
             summ.freed += item.freed
             plan.items.append(item)
             if g.kind == "versions":  # the lower-quality movie's own subtitles go with it
                 for sub in _subtitle_items(g, f, by_uuid.get(uuid)):
+                    d = fsops.locked_folder(sub.file.path)
+                    if d:
+                        plan.locked.append(sub)
+                        plan.locked_dirs = sorted({d, *plan.locked_dirs})
+                        continue
                     summ.files += 1
                     summ.freed += sub.freed
                     plan.items.append(sub)
@@ -254,6 +273,8 @@ def run_trash(plan: TrashPlan, selected: set[str], drives: list[Drive], history:
                     t = trasher.trash(path)
                 except (OSError, TrashError) as exc:
                     msg = exc.strerror or str(exc)
+                    if exc.errno in (errno.EACCES, errno.EPERM) and fsops.locked_folder(path):
+                        msg = fsops.READ_ONLY_FOLDER     # made read-only since the plan (e.g. Windows customised it)
                     history.finish_op(op, FAILED, error=msg)
                     report.skipped.append((path, msg))
                     continue

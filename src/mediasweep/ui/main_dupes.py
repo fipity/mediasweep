@@ -18,9 +18,9 @@ from ..core.scanner import ScanControl
 from ..core.scanstats import summarise
 from . import errors, theme, widgets
 from .dupes_view import ExactDupesView
-from .fmt import human_size
+from .fmt import human_size, short_home
 from .progress import show as show_progress
-from .trash_dialog import ConfirmTrashDialog, TrashDoneDialog, plural, size_or_dash
+from .trash_dialog import ConfirmTrashDialog, TrashDoneDialog, locked_hint, plural, size_or_dash
 from .wizard import APPLY, CHOOSE, DONE, REVIEW, SCAN
 from .workers import DuplicateScanJob, TrashJob
 
@@ -173,6 +173,12 @@ class DuplicatesMixin:
             return
         if not plan.items:
             reasons = "\n".join(f"• {s.name}: {s.problem}" for s in plan.drives.values() if s.problem)
+            if plan.locked:
+                dirs = plan.locked_dirs
+                reasons += ("\n" if reasons else "") + (
+                    f"• {plan.locked_files} in read-only folders ({', '.join(short_home(d) for d in dirs[:3])}"
+                    + (f" and {len(dirs) - 3} more" if len(dirs) > 3 else "") + "). "
+                    + locked_hint(plan))
             QMessageBox.warning(self, "Can't move to Trash", "None of the ticked files can be trashed.\n\n" + reasons)
             return
         similar_kind = " and ".join(sorted({similar_videos.noun(g) for g in r.groups

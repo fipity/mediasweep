@@ -12,6 +12,7 @@ from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from . import fsops
 from .drives import Drive, drive_for_path
 from .phones import PHONE_FSTYPES
 from .fsnames import FAT32_MAX_FILE, family, name_key, name_problems
@@ -149,6 +150,9 @@ def validate(plan: Plan, free_space: Callable[[Drive], int | None] = lambda d: d
         if (m.src_drive.fstype in PHONE_FSTYPES and m.action != "copy") or m.dst_drive.fstype in PHONE_FSTYPES:
             m.problems.append("Files on a phone are only ever copied off it")
             continue
+        if m.action != "copy" and fsops.locked_folder(m.src):   # a copy leaves the original where it is
+            m.problems.append(fsops.READ_ONLY_FOLDER)
+            continue
         if m.action == "trash":
             continue
         if m.action == "remux":
@@ -172,6 +176,8 @@ def validate(plan: Plan, free_space: Callable[[Drive], int | None] = lambda d: d
         p = _parent_problem(m.dst, m.dst_drive.mountpoint)
         if p:
             m.problems.append(p)
+        elif fsops.locked_destination(m.dst):
+            m.problems.append(fsops.READ_ONLY_DESTINATION)
 
     # Clashes inside the batch (only rows that would actually be applied).
     def full_key(m: FileMove) -> tuple[str, str]:

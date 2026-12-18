@@ -60,10 +60,14 @@ src/mediasweep/
                          (re-verify keeper & file just before each move) -> restore_batch; recover_interrupted.
                          DriveSummary.free_now/free_after_empty; TrashReport.space[uuid] = SpaceAfter (free now,
                          trash_size of that Trash incl. earlier items) -> ui TrashDoneDialog (Open Trash = trash:///)
+                         Files in a read-only folder -> TrashPlan.locked/locked_dirs (left alone, named in the confirm
+                         dialog); the drive check is check_writable(folder=False), each file's folder separately
     trash.py             freedesktop Trash: Trasher.location_for/check_writable/trash/restore; rename only,
                          never copy; no home-Trash fallback for other filesystems; only unlinks .trashinfo
     fsops.py             rename_noreplace (renameat2 RENAME_NOREPLACE + checked fallback), copy_verified
-                         (O_EXCL copy, fsync, re-read BLAKE3 compare; removes only its own failed copy), fsync_dir
+                         (O_EXCL copy, fsync, re-read BLAKE3 compare; removes only its own failed copy), fsync_dir;
+                         locked_folder/locked_destination (read-only folder: plan.validate and plan_trash report it),
+                         read_only_hint(fstype) (NTFS: Windows marks customised folders read-only; Linux obeys it)
     fsnames.py           family(fstype) -> posix|vfat|exfat|ntfs; safe_name/safe_relpath; name_key (CI on
                          FAT/exFAT/NTFS, NFC+casefold); length limits (bytes vs UTF-16); FAT32 4 GiB; numbered()
     plan.py              FileMove(src,dst,drives,size,mtime,checked,problems,info,group) / Plan; make_move;
@@ -414,3 +418,6 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - **Parallel video lengths**: ffprobe runs WORKERS at once too; 400 videos 22.9 s -> 3.4 s. A drive unplugged while
   reading lengths is marked stale and nothing of it is cached. 325 tests + 6 fs.
 - **0.6.3 released**: video lengths read in parallel.
+- **Read-only folders**: files in a read-only folder (on NTFS usually a folder Windows customised: desktop.ini + the
+  read-only flag, which Linux obeys) are left alone with the reason before trashing or moving, instead of failing one
+  by one; one such file no longer blocks a whole drive's trashing. 331 tests + 6 fs.
