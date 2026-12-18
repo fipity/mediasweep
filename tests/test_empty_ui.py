@@ -14,7 +14,8 @@ from mediasweep.ui import empty_view, errors
 from mediasweep.ui import main_window as mw
 from mediasweep.ui.shortcuts import SHORTCUTS
 from mediasweep.ui.sidebar import PAGES
-from mediasweep.ui.wizard import CHOOSE, DONE, REVIEW
+from mediasweep.ui.main_tidy import TidyMixin
+from mediasweep.ui.wizard import CHOOSE, DONE, REVIEW, SCAN
 
 OLD = time.time() - 30 * 86400
 
@@ -97,3 +98,17 @@ def test_failure_shows_error_dialog(win, qtbot, monkeypatch):
         qtbot.waitUntil(lambda: bool(shown), timeout=10000)
     assert shown == ["looking for empty folders"]
     assert win.empty_wizard.step == CHOOSE
+
+
+def test_tidy_ends_with_empty_folders(win, qtbot):
+    make_tree(win.root)
+    assert len(TidyMixin.TIDY) == 4 and TidyMixin.TIDY[-1] == ("empty", "Empty folders")
+    win.tidy = {"drive": win.disk, "step": 2}
+    win.tidy_next()
+    assert win.current_page() == "empty" and win.tidy["step"] == 3
+    qtbot.waitUntil(lambda: win.empty_wizard.step == REVIEW, timeout=10000)
+    assert win.empty.preview.model.rowCount() == 2      # looked on that drive
+    labels = [a[0] for a in win._tidy_action()]
+    assert labels == ["Finish tidying"]
+    win.tidy_stop()
+    assert win.empty_wizard.step != SCAN

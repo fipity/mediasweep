@@ -79,6 +79,13 @@ src/mediasweep/
                          undo_batch (reverse order, all op kinds incl. trash and remux), recover_interrupted
                          (all op kinds), find_in_trash
     movetool.py          build_move_plan for the Files page
+    emptydirs.py         find_empty_dirs (one bottom-up walk per root, read-only; leftovers desktop.ini/Thumbs.db/
+                         .DS_Store/._ <= 4 KiB count as empty when wanted; symlinks, hidden, unreadable, excluded,
+                         other filesystems = content), never_offered (protected_dirs + special_dirs from
+                         user-dirs.dirs + photo library + own dirs; also keeps the parent), unticked (changed < 7 days
+                         unless emptied_recently(history), desktop.ini with IconResource/IconFile), build_plan ->
+                         action "rmdir" rows (info dirs deepest-first incl. itself, leftovers). executor
+                         _remove_folder re-lists first (name_key), leftovers -> trash ops, then rmdir ops
     phones.py            Android/MTP (and PTP camera) phones via gvfs folders (/run/user/<uid>/gvfs/mtp:host=...,
                          MEDIASWEEP_GVFS_DIR for tests): list_phones -> Phone(drive fstype "mtp"/"ptp", uuid
                          "phone:<host>", storages, media_roots DCIM/Pictures/Movies). Copy-only source: plan.validate
@@ -160,8 +167,8 @@ src/mediasweep/
                          ChoosePanel (drives slot, tool options, start buttons, note) / ProgressPanel (Scan and Apply:
                          bar, phase, ETA, current path, Pause/Cancel) / review / DonePanel (result + Undo, History,
                          Start again). Arranges steps only; never does file work
-    main_window.py       Sidebar | QStackedWidget pages (home, duplicates, movies, photos, files, history, settings;
-                         show_page, Ctrl+1-7); a ToolWizard per tool (dup_wizard, movie_wizard, photo_wizard, files_wizard); one
+    main_window.py       Sidebar | QStackedWidget pages (home, duplicates, movies, photos, files, empty, history,
+                         settings; show_page, Ctrl+1-8); a ToolWizard per tool (dup_wizard, movie_wizard, photo_wizard, files_wizard); one
                          DrivesPanel moved into the current wizard's Choose slot; duplicate scan/trash drive dup_wizard
                          directly (done step replaces the old popup; TrashDoneDialog is its Details…); renamer/photos
                          report via their stage/progressed/said signals (_wire/_view_stage); badges every 1 s; stats
@@ -189,6 +196,9 @@ src/mediasweep/
     history_view.py      History tab: batches, ops, Undo whole batch / selected (executor.undo_batch), open log
     preview_table.py     PreviewTable (shared by every tool): model over Plan, tick/untick, filter, problems,
                          debounced re-validate on tick changes, apply_requested(plan); optional thumbnail hook
+    empty_view.py        Empty folders page (Choose → Look → Review → Remove → Done): EmptyFoldersView(drives_panel,
+                         config) .options (leftovers) / .find_btn; EmptyScanJob (finds + validates in its thread);
+                         ApplyJob; History shows "N folders" (Batch.folders). Last step of Tidy
     files_view.py        Files page (Choose → Look → Review → Move → Done): FolderPicker (path, drive, free space), MoveView
                          (.where in the wizard's left slot, .options, .find_btn; same stage/progressed/said signals;
                          build_move_plan in a QRunnable; Before & after | All files; one Move button)
@@ -422,3 +432,6 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
   read-only flag, which Linux obeys) are left alone with the reason before trashing or moving, instead of failing one
   by one; one such file no longer blocks a whole drive's trashing. 331 tests + 6 fs.
 - **0.6.4 released**: read-only folder check.
+- **Empty folders**: its own page (Ctrl+6) and the last step of Tidy. Finds top-most empty folders (leftovers
+  optional), never offers drive tops, chosen roots, home's special folders, libraries, projects or own folders;
+  removes them through the executor (leftovers to the Trash, rmdir ops), all undoable. 353 tests + 6 fs.

@@ -1,7 +1,7 @@
 """Sidebar navigation: one entry per page with an icon, a label and a count badge.
 
 Collapses to icons only (with tooltips) on narrow windows or when the user folds it.
-Keyboard: Tab reaches the list, Up/Down move, Enter/Space open; Ctrl+1-7 from anywhere.
+Keyboard: Tab reaches the list, Up/Down move, Enter/Space open; Ctrl+1-8 from anywhere.
 """
 
 from __future__ import annotations

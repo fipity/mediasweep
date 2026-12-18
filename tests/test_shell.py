@@ -11,6 +11,7 @@ from mediasweep.core.dupes.exact import find_exact_duplicates
 from mediasweep.core.scanner import scan
 from mediasweep.core.scanstats import StatsStore, category, summarise
 from mediasweep.ui import main_window as mw
+from mediasweep.ui.wizard import SCAN
 from mediasweep.ui import theme
 
 pytestmark = pytest.mark.ui
@@ -137,17 +138,20 @@ def test_tidy_walks_through_the_tools(win, qtbot, tmp_path):
     win.home.cards[0].tidy_btn.click()
     assert win.current_page() == "duplicates"
     bar = win.tidy_bars[0]
-    assert bar.isVisibleTo(win) and "step 1 of 3" in bar.text.text()
+    assert bar.isVisibleTo(win) and "step 1 of 4" in bar.text.text()
     assert bar.next_btn.text().strip().replace("&&", "&") == "Next: Movies & TV"
     qtbot.waitUntil(lambda: win.scan_btn.isEnabled(), timeout=10000)
     bar.next_btn.click()
     assert win.current_page() == "movies" and win.tidy["step"] == 1
-    assert "step 2 of 3" in win.tidy_bars[1].text.text()
+    assert "step 2 of 4" in win.tidy_bars[1].text.text()
     win.tidy_bars[1].next_btn.click()
     assert win.current_page() == "photos"
-    assert win.tidy_bars[2].next_btn.text().strip() == "Finish"
+    assert win.tidy_bars[2].next_btn.text().strip() == "Next: Empty folders"
     qtbot.waitUntil(lambda: win.photos.find_btn.isEnabled(), timeout=10000)
     win.tidy_bars[2].next_btn.click()
+    assert win.current_page() == "empty" and win.tidy_bars[3].next_btn.text().strip() == "Finish"
+    qtbot.waitUntil(lambda: win.empty_wizard.step != SCAN, timeout=10000)
+    win.tidy_bars[3].next_btn.click()
     assert win.current_page() == "home" and win.tidy is None
     assert any("Finished tidying" in t.label.text() for t in win.toaster.live())
     assert not any(b.isVisibleTo(win) for b in win.tidy_bars)

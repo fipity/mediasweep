@@ -47,11 +47,11 @@ All screenshots use the made-up demo folder (see *Try it with demo files*).
 
 ## Using it
 
-- A **sidebar** with Home, Duplicates, Movies & TV, Photos & Videos, Files, History and Settings
-  (Ctrl+1 … Ctrl+7). It shrinks to icons on small screens (Ctrl+B).
+- A **sidebar** with Home, Duplicates, Movies & TV, Photos & Videos, Files, Empty folders, History and
+  Settings (Ctrl+1 … Ctrl+8). It shrinks to icons on small screens (Ctrl+B).
 - **Home** shows each drive: used space, duplicates and free space, what you could free, and the last
-  change with an Undo button. **Tidy this drive** walks through Duplicates, Movies & TV and Photos for
-  that drive, one preview at a time.
+  change with an Undo button. **Tidy this drive** walks through Duplicates, Movies & TV, Photos and
+  Empty folders for that drive, one preview at a time.
 - Every tool goes **Choose → Scan → Review → Apply → Done**, with a progress card (Pause, Cancel, time
   left) and a Done card with Undo.
 - **Review** the way that suits you: duplicate groups as cards with Keep/Trash on each copy (or the
@@ -271,6 +271,27 @@ All screenshots use the made-up demo folder (see *Try it with demo files*).
   event glide there. The map is a plain offline grid unless you turn on *Online map tiles*. Then OpenStreetMap
   pictures are downloaded (asked first, off by default): the tile server can
   see which area you're looking at, but never your photos or their GPS data.
+
+### Empty folders
+
+Years of copying, sorting and deleting leave drives full of empty folders. The
+*Empty folders* page finds them and, after you've looked at the list, removes
+them. One row per empty folder, even when it holds more empty folders inside.
+
+- **Leftovers count as empty** (can be turned off): `desktop.ini`, `Thumbs.db`,
+  `.DS_Store` and small `._` files that Windows and Macs leave behind. They go to
+  the Trash with their folder; the folders themselves are simply removed.
+- **Never offered**, even when empty: the top of a drive, the folders you chose
+  to look in, your home folder and its Desktop, Downloads, Pictures and the like
+  (in your language too), your movie, TV and photo libraries, hidden folders,
+  code projects, folders you excluded and mediasweep's own folders.
+- **Start unticked**: folders changed in the last week (unless mediasweep
+  emptied them) and Windows folders with their own icon.
+- If anything appears in a folder between the preview and *Remove*, that
+  folder is left alone. Undo (History) brings the folders and leftovers back;
+  the folders get today's date and the usual permissions.
+- It's the last step of *Tidy this drive*, since the other tools leave folders
+  empty.
 
 ### After moving files to the Trash
 

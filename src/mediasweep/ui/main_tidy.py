@@ -1,4 +1,4 @@
-""""Tidy this drive": Duplicates, then Movies & TV, then Photos & Videos on one drive, with a TidyBar on each
+""""Tidy this drive": Duplicates, Movies & TV, Photos & Videos, then Empty folders on one drive, with a TidyBar on each
 tool page and a Next button on each Done step. self.tidy = {drive, step} or None."""
 
 from __future__ import annotations
@@ -12,10 +12,11 @@ from .icons import icon
 class TidyMixin:
     """MainWindow's Tidy this drive walk."""
 
-    TIDY = [("duplicates", "Duplicates"), ("movies", "Movies & TV"), ("photos", "Photos & Videos")]
+    TIDY = [("duplicates", "Duplicates"), ("movies", "Movies & TV"), ("photos", "Photos & Videos"),
+            ("empty", "Empty folders")]     # last: the other tools leave folders empty
 
     def tidy_drive(self, drive: Drive) -> None:
-        """Duplicates, then Movies & TV, then Photos & Videos, all on this drive. Each step is the tool's own
+        """Duplicates, Movies & TV, Photos & Videos, then Empty folders, all on this drive. Each step is the tool's own
         page with its own preview; a bar on top says where you are and goes on to the next tool."""
         self.tidy = {"drive": drive, "step": 0}
         self._tidy_run()
@@ -73,3 +74,6 @@ class TidyMixin:
         elif key == "photos":
             self.show_page("photos")
             self.photos.find([drive.mountpoint])
+        elif key == "empty":
+            self.show_page("empty")
+            self.empty.find([drive.mountpoint])
