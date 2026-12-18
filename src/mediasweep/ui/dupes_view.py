@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 
 from ..core.drives import Drive
 from ..core.media import thumbs
+from ..core.dupes import similar_videos
 from ..core.dupes.exact import DupFile, DupGroup, DupResult
 from ..core.dupes.rules import KEEP_RULES, apply_rule, can_select
 from .fmt import human_size, human_time, short_home
@@ -125,8 +126,9 @@ class PreviewPane(widgets.Card):
 TEXTS = {
     "exact": {"empty": "No exact duplicates found.", "start": "Run a scan to find duplicates.",
               "rules": ["newest", "oldest", "shortest_path", "drive"]},
-    "similar": {"empty": "No similar photos found.",
-                "start": "Run a scan to find photos that look alike (resized, re-saved or burst shots).",
+    "similar": {"empty": "No similar photos or videos found.",
+                "start": "Run a scan to find photos and videos that look alike (resized, re-saved, re-encoded or "
+                         "burst shots).",
                 "rules": ["best", "newest", "oldest", "shortest_path", "drive"]},
     "versions": {"empty": "No movie or episode is there twice in different quality.",
                  "start": "Run a scan to find the same movie or episode in different quality.",
@@ -323,7 +325,7 @@ class ExactDupesView(QWidget):
             if g.kind == "exact":
                 label = f"{n} copies · {human_size(g.size)} each · {human_size(g.wasted)} wasted"
             elif g.kind == "similar":
-                label = f"{n} similar photos · {human_size(g.wasted)} to gain"
+                label = f"{n} similar {similar_videos.noun(g)} · {human_size(g.wasted)} to gain"
             else:
                 label = f"{g.title} · {n} versions · {human_size(g.wasted)} to gain"
             if g.note:
@@ -422,7 +424,7 @@ class ExactDupesView(QWidget):
         self.trash_btn.setEnabled(bool(self.selected))
         if not r.groups:
             self.summary.setText(TEXTS[self.kind]["empty"] + (
-                f" ({r.skipped:,} photos couldn't be read or are too plain to compare.)" if r.skipped else ""))
+                f" ({r.skipped:,} files couldn't be read or are too plain or short to compare.)" if r.skipped else ""))
             self.ticked.setText("Nothing marked Trash yet")   # not what an earlier scan had marked
             self.selection_changed.emit(0, 0)
         else:

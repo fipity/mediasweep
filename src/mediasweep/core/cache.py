@@ -34,6 +34,17 @@ CREATE TABLE IF NOT EXISTS phash (
     colour     BLOB,               -- 3x3 RGB averages (27 bytes)
     PRIMARY KEY (drive_uuid, relpath)
 );
+CREATE TABLE IF NOT EXISTS vhash (
+    drive_uuid TEXT NOT NULL,
+    relpath    TEXT NOT NULL,
+    size       INTEGER NOT NULL,
+    mtime_ns   INTEGER NOT NULL,
+    duration   REAL,               -- seconds; 0 = couldn't be read
+    width      INTEGER,            -- as shown (rotation applied)
+    height     INTEGER,
+    frames     BLOB,               -- similar_videos frame fingerprints; NULL = not taken yet
+    PRIMARY KEY (drive_uuid, relpath)
+);
 CREATE TABLE IF NOT EXISTS drives (
     uuid            TEXT PRIMARY KEY,
     label           TEXT,
@@ -119,6 +130,24 @@ class HashCache:
         self.conn.execute(
             "INSERT OR REPLACE INTO phash (drive_uuid, relpath, size, mtime_ns, hash, width, height, colour) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (drive_uuid, relpath, size, mtime_ns, signed, width, height, colour))
+        self._maybe_commit()
+
+    # Video fingerprints (similar videos) ------------------------------------------
+
+    def lookup_vhash(self, drive_uuid: str, relpath: str, size: int, mtime_ns: int):
+        """(duration, width, height, frames or None); False if not cached or the file changed."""
+        row = self.conn.execute(
+            "SELECT size, mtime_ns, duration, width, height, frames FROM vhash WHERE drive_uuid=? AND relpath=?",
+            (drive_uuid, relpath)).fetchone()
+        if not row or row[0] != size or row[1] != mtime_ns:
+            return False
+        return float(row[2] or 0), int(row[3] or 0), int(row[4] or 0), (bytes(row[5]) if row[5] is not None else None)
+
+    def store_vhash(self, drive_uuid: str, relpath: str, size: int, mtime_ns: int, duration: float, width: int,
+                    height: int, frames: bytes | None = None) -> None:
+        self.conn.execute(
+            "INSERT OR REPLACE INTO vhash (drive_uuid, relpath, size, mtime_ns, duration, width, height, frames) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (drive_uuid, relpath, size, mtime_ns, duration, width, height, frames))
         self._maybe_commit()
 
     # Drives -----------------------------------------------------------------

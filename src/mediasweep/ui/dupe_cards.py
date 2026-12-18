@@ -13,6 +13,7 @@ from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QAbstractScrollArea
 
+from ..core.dupes import similar_videos
 from .fmt import human_size, human_time
 from .icons import FILE_TYPES, file_icon_name, icon
 from .thumb_loader import loader
@@ -289,7 +290,7 @@ class GroupCards(QAbstractScrollArea):
         if g.kind == "exact":
             title, cost = f"{n} copies · {human_size(g.size)} each", f"{human_size(g.wasted)} wasted"
         elif g.kind == "similar":
-            title, cost = f"{n} similar photos", f"{human_size(g.wasted)} to gain"
+            title, cost = f"{n} similar {similar_videos.noun(g)}", f"{human_size(g.wasted)} to gain"
         else:
             title, cost = f"{g.title} · {n} versions", f"{human_size(g.wasted)} to gain"
         head = QRectF(x, card.top() + PAD - 4, card.width() - 2 * PAD, HEAD - 8)
@@ -403,9 +404,8 @@ class GroupCards(QAbstractScrollArea):
                    p.fontMetrics().elidedText(where, Qt.ElideMiddle, int(tw)))
         # Size, date, details
         dx = badge.left() - detail_w - 8
-        line1 = human_size(f.entry.size) + (f" · {f.details}" if f.details else "")
         p.drawText(QRectF(dx, r.top() + 9, detail_w, 22), Qt.AlignRight | Qt.AlignVCenter,
-                   p.fontMetrics().elidedText(line1, Qt.ElideLeft, detail_w))
+                   _detail_line(p.fontMetrics(), human_size(f.entry.size), f.details, detail_w))
         p.drawText(QRectF(dx, r.top() + 31, detail_w, 18), Qt.AlignRight | Qt.AlignVCenter,
                    human_time(f.entry.mtime_ns))
         # Keep / Trash
@@ -420,3 +420,11 @@ class GroupCards(QAbstractScrollArea):
             p.setPen(QPen(QColor(getattr(c, "trash" if state == "keep" else "keep")), 1.5))
             p.setBrush(Qt.NoBrush)
             p.drawRoundedRect(badge.adjusted(-1, -1, 1, 1), 15, 15)
+
+
+def _detail_line(fm: QFontMetrics, size: str, details: str, width: int) -> str:
+    """Size and details when they fit; else the details alone (the size is in the side pane), cut at the end."""
+    for text in (f"{size} · {details}" if details else size, details):
+        if text and fm.horizontalAdvance(text) <= width:
+            return text
+    return fm.elidedText(details or size, Qt.ElideRight, width)

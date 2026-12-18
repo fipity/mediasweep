@@ -5,8 +5,8 @@
 A Linux desktop app (Ubuntu, PySide6) that tidies your media across your laptop
 and USB/external drives, safely:
 
-1. **Duplicate finder**: exact duplicates across drives, similar photos, and the
-   same movie in different qualities. Selected copies go to the Trash, never
+1. **Duplicate finder**: exact duplicates across drives, similar photos and
+   videos, and the same movie in different qualities. Selected copies go to the Trash, never
    deleted permanently.
 2. **Movie & TV renamer**: looks titles up on TMDB and files them in the
    Plex/Jellyfin naming scheme.
@@ -116,6 +116,12 @@ All screenshots use the made-up demo folder (see *Try it with demo files*).
   must match. Shows each photo's size in pixels; *Keep the best quality* keeps
   the largest. Nothing is ticked until you ask, and these aren't identical
   copies, so look first.
+- **Similar videos** (tick *Also look for: similar videos*; needs ffmpeg): the
+  same clip re-encoded or resized, such as a phone's original and the copy sent
+  through a chat app. Videos of about the same length are compared at five
+  moments with the same fingerprints as photos. Trimmed or edited clips aren't
+  found. Off by default: the first scan of many videos takes a while, later
+  scans reuse what was learned. *Keep the best quality* keeps the most pixels.
 - **Compare…** (or double-click a photo) shows a group's photos side by side.
   The mouse wheel zooms and dragging moves, and every photo follows, so the same
   spot (eyes, focus, noise) is shown in each, even when their sizes differ.

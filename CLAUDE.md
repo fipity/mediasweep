@@ -44,6 +44,12 @@ src/mediasweep/
     dupes/similar.py     fingerprint (Pillow: dHash 9x8 + 3x3 colour layout, EXIF rotation; too plain -> None),
                          similar_pairs (numpy blocks: hamming <= threshold AND aspect AND colour), find_similar
                          (cache.phash table, union-find groups, kind="similar")
+    dupes/similar_videos.py find_similar_videos: ffprobe length (+ rotation) for every video, then only videos with
+                         a partner of about the same length (max(0.5 s, 1 %)) get 5 frames (10..90 %, exact seek,
+                         32x32 rgb24 to a pipe, WORKERS ffmpeg at once, batches so Pause works) -> dHash + colour like
+                         photos; similar = >= 3 detailed frames, all but 1 within threshold. cache.vhash. Groups are
+                         kind="similar" (shown with photos; noun(g) = photos|videos); files in versions groups and
+                         extra exact copies excluded (one file in two tabs could lose both copies)
     dupes/versions.py    find_versions: guessit key (movie title+part, year-less joins a lone year; episode
                          S/E), extras dirs skipped, hard links collapsed; quality (height, source rank) from name +
                          exiftool probe(); auto_ok False for different editions/lengths or unknown quality
@@ -387,3 +393,6 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - **UI split**: main_window.py (851 -> ~480 lines) and photos_view.py (807 -> ~460) split into mixins and helper
   modules (main_dupes, main_tidy, main_menu, photo_events, photo_common, places_dialog); no behaviour change.
   311 tests + 6 fs.
+- **Similar videos**: Duplicates > Also look for: Similar videos (needs ffmpeg, off by default:
+  config.find_similar_videos). Re-encoded/resized copies of a clip, shown in the "Similar photos & videos" tab.
+  Card detail lines drop the size before cutting the details. 316 tests + 6 fs.

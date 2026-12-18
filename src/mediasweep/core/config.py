@@ -71,6 +71,7 @@ class Config:
     # Duplicates: extra searches run with "Scan for duplicates"
     find_similar_photos: bool = True
     find_movie_versions: bool = True
+    find_similar_videos: bool = False  # needs ffmpeg; the first scan of many videos is slow (then cached)
     similarity_threshold: int = 8      # dHash bits (of 64) that may differ for photos to count as similar
     # Look ---------------------------------------------------------------------
     ui_theme: str = "system"           # "system" (follow Ubuntu's light/dark setting), "light" or "dark"

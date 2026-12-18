@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
 )
 
+from ..core.dupes import similar_videos
 from ..core.dupes.exact import DupFile, DupGroup
 from ..core.dupes.rules import can_select
 from ..core.media import thumbs
@@ -298,7 +299,7 @@ class CompareDialog(QDialog):
             self.row.addWidget(p, 1)
             self.panels.append(p)
         self._badges()
-        kind = {"exact": "identical copies", "similar": "similar photos"}.get(g.kind, "versions")
+        kind = {"exact": "identical copies", "similar": f"similar {similar_videos.noun(g)}"}.get(g.kind, "versions")
         self.title.setText(f"Group {self.index + 1} of {len(self.groups)} · {len(g.files)} {kind}"
                            + (f" · ⚠ {g.note}" if g.note else ""))
         self.prev_btn.setEnabled(self.index > 0)

@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..core.config import Config
+from ..core.dupes import similar_videos
 from ..core.drives import Drive
 from ..core.dupes.trash_runner import recover_interrupted
 from ..core.eta import Eta
@@ -68,7 +69,7 @@ class MainWindow(DuplicatesMixin, TidyMixin, MenuMixin, QMainWindow):
 
         dup_tabs = QTabWidget()
         dup_tabs.addTab(self.exact, "Exact duplicates")
-        dup_tabs.addTab(self.similar, "Similar photos")
+        dup_tabs.addTab(self.similar, "Similar photos && videos")
         dup_tabs.addTab(self.versions, "Same movie, different quality")
         self.dup_tabs = dup_tabs
         self.opt_similar = QCheckBox("Similar photos")
@@ -77,7 +78,18 @@ class MainWindow(DuplicatesMixin, TidyMixin, MenuMixin, QMainWindow):
         self.opt_versions = QCheckBox("Movie versions")
         self.opt_versions.setToolTip("Also look for the same movie or episode in different quality")
         self.opt_versions.setChecked(self.config.find_movie_versions)
-        for cb in (self.opt_similar, self.opt_versions):
+        self.opt_videos = QCheckBox("Similar videos")
+        if similar_videos.available():
+            self.opt_videos.setToolTip(
+                "Also look for the same video re-encoded or resized, e.g. a phone's original and the copy sent "
+                "through a chat app.\nThe first scan of many videos takes a while (a few frames of each are "
+                "compared); later scans reuse what was learned.")
+            self.opt_videos.setChecked(self.config.find_similar_videos)
+        else:
+            self.opt_videos.setEnabled(False)
+            self.opt_videos.setToolTip("Needs ffmpeg. Install it with: sudo apt install ffmpeg")
+            self.opt_videos.setText("Similar videos (needs ffmpeg)")
+        for cb in (self.opt_similar, self.opt_videos, self.opt_versions):
             cb.toggled.connect(self._save_dup_options)
 
         from .photos_view import PhotosView
@@ -102,6 +114,7 @@ class MainWindow(DuplicatesMixin, TidyMixin, MenuMixin, QMainWindow):
         ol.addWidget(widgets.label("Exact copies are always found (same contents, byte for byte). Also look for:",
                                    "muted", wrap=True))
         ol.addWidget(self.opt_similar)
+        ol.addWidget(self.opt_videos)
         ol.addWidget(self.opt_versions)
         self.dup_wizard = ToolWizard(["Choose", "Scan", "Review", "Trash", "Done"], dup_opts, [self.scan_btn],
                                      dup_tabs, SCAN_HINT, review_status=self.status)
@@ -142,7 +155,7 @@ class MainWindow(DuplicatesMixin, TidyMixin, MenuMixin, QMainWindow):
 
         self.home = HomePage(self)
         self._add_page("home", self.home)
-        hdr = widgets.PageHeader("Duplicates", "Exact copies, similar photos and the same movie in different quality. "
+        hdr = widgets.PageHeader("Duplicates", "Exact copies, similar photos and videos, and the same movie in different quality. "
                                  "What you trash goes to the drive's own Trash and can be put back.")
         self._add_page("duplicates", self._tool_page(hdr, self.dup_wizard))
         self._add_page("movies", self._tool_page(widgets.PageHeader(

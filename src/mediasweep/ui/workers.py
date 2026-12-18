@@ -25,12 +25,13 @@ class ScanSignals(QObject):
 class DuplicateScanJob(QRunnable):
     def __init__(self, roots: list[str], drives: list[Drive], excludes: list[str],
                  min_size: int, control: ScanControl, similar: bool = False, threshold: int = 8,
-                 versions: bool = False):
+                 versions: bool = False, similar_videos: bool = False):
         super().__init__()
         self.setAutoDelete(True)
         self.roots, self.drives, self.excludes = roots, drives, excludes
         self.min_size, self.control = min_size, control
         self.similar, self.threshold, self.versions = similar, threshold, versions
+        self.similar_videos = similar_videos
         self.signals = ScanSignals()
 
     def _progress(self, p: Progress) -> None:
@@ -63,6 +64,20 @@ class DuplicateScanJob(QRunnable):
 
                 dup_res.versions = find_versions(scan_res.entries, self.drives, extra, self.control, self._progress)
                 dup_res.versions.stale_drives |= dup_res.stale_drives
+            if self.similar_videos:
+                from ..core.dupes.similar_videos import find_similar_videos
+
+                # Movies already grouped as versions (by name) aren't shown again here.
+                versioned = {f.path for g in (dup_res.versions.groups if dup_res.versions else []) for f in g.files}
+                vids = find_similar_videos(scan_res.entries, self.drives, cache, self.threshold, extra | versioned,
+                                           self.control, self._progress)
+                if dup_res.similar is None:
+                    dup_res.similar = vids
+                else:
+                    dup_res.similar.groups = sorted(dup_res.similar.groups + vids.groups, key=lambda g: -g.wasted)
+                    dup_res.similar.skipped += vids.skipped
+                    dup_res.similar.stale_drives |= vids.stale_drives
+                dup_res.similar.stale_drives |= dup_res.stale_drives
             self.signals.finished.emit(scan_res, dup_res)
         except Cancelled:
             self.signals.cancelled.emit()

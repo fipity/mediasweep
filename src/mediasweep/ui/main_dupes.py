@@ -3,11 +3,14 @@ and the Done step. Uses the window's widgets (scan bar, dup_wizard, views, histo
 
 from __future__ import annotations
 
+from collections import Counter
+
 
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QGridLayout, QMessageBox, QWidget
 
+from ..core.dupes import similar_videos
 from ..core.dupes.rules import LastCopyError
 from ..core.dupes.trash_runner import plan_trash
 from ..core.scanner import ScanControl
@@ -53,7 +56,8 @@ class DuplicatesMixin:
         self.job = DuplicateScanJob(roots, drives, self.config.excluded, self.config.min_file_size, self.control,
                                     similar=self.config.find_similar_photos,
                                     threshold=self.config.similarity_threshold,
-                                    versions=self.config.find_movie_versions)
+                                    versions=self.config.find_movie_versions,
+                                    similar_videos=self.config.find_similar_videos and similar_videos.available())
         self.job.signals.progress.connect(self._on_progress)
         self.job.signals.finished.connect(self._on_finished)
         self.job.signals.cancelled.connect(self._on_cancelled)
@@ -111,13 +115,15 @@ class DuplicatesMixin:
             pass  # the dashboard numbers are a nicety; never let them break a scan
         msg = (f"Done: {len(scan_res.entries):,} files, {len(dup_res.groups):,} duplicate groups, "
                f"{human_size(dup_res.total_wasted)} wasted.")
-        for view, res, one, many in (
-                (self.similar, dup_res.similar, "group of similar photos", "groups of similar photos"),
-                (self.versions, dup_res.versions, "movie/episode in more than one quality",
-                 "movies/episodes in more than one quality")):
-            if res is not None:
-                view.set_result(res)
-                msg += f" {len(res.groups):,} {one if len(res.groups) == 1 else many}."
+        if dup_res.similar is not None:
+            self.similar.set_result(dup_res.similar)
+            nouns = Counter(similar_videos.noun(g) for g in dup_res.similar.groups) or Counter({"photos": 0})
+            for noun, n in sorted(nouns.items()):
+                msg += f" {n:,} group{'s' if n != 1 else ''} of similar {noun}."
+        if dup_res.versions is not None:
+            self.versions.set_result(dup_res.versions)
+            n = len(dup_res.versions.groups)
+            msg += f" {n:,} {'movie/episode' if n == 1 else 'movies/episodes'} in more than one quality."
         if scan_res.skipped_symlinks:
             msg += f" {scan_res.skipped_symlinks:,} symlinks skipped."
         if dup_res.errors:
@@ -149,6 +155,8 @@ class DuplicatesMixin:
     def _save_dup_options(self) -> None:
         self.config.find_similar_photos = self.opt_similar.isChecked()
         self.config.find_movie_versions = self.opt_versions.isChecked()
+        if self.opt_videos.isEnabled():
+            self.config.find_similar_videos = self.opt_videos.isChecked()
         self.config.save()
 
     def trash_selected(self, view: ExactDupesView | None = None) -> None:
@@ -166,16 +174,19 @@ class DuplicatesMixin:
             reasons = "\n".join(f"• {s.name}: {s.problem}" for s in plan.drives.values() if s.problem)
             QMessageBox.warning(self, "Can't move to Trash", "None of the ticked files can be trashed.\n\n" + reasons)
             return
+        similar_kind = " and ".join(sorted({similar_videos.noun(g) for g in r.groups
+                                            if any(f.path in view.selected for f in g.files)})) or "photos"
         warn = "" if view.kind == "exact" else (
             "These files are <b>not identical copies</b> of the ones you keep"
-            + (": they are similar photos." if view.kind == "similar" else ": they are other versions of the same "
+            + (f": they are similar {similar_kind}." if view.kind == "similar" else ": they are other versions of the same "
                "movie or episode. Subtitles that belong to them go to the Trash with them.")
             + " Make sure you looked at them.")
         if ConfirmTrashDialog(plan, self, warn).exec() != ConfirmTrashDialog.Accepted:
             self.status.setText("Nothing was moved.")
             return
         self.control = ScanControl()
-        what = {"exact": "duplicate", "similar": "similar photo", "versions": "lower-quality video"}[view.kind]
+        what = {"exact": "duplicate", "similar": "similar " + similar_kind.replace("photos", "photo").replace(
+            "videos", "video"), "versions": "lower-quality video"}[view.kind]
         job = TrashJob(plan, view.selected, drives, r.stale_drives, self.control, what)
         job.signals.progress.connect(self._trash_progress)
         job.signals.finished.connect(self._on_trash_finished)
