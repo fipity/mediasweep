@@ -1,13 +1,12 @@
 ## What's new in @VERSION@
 
-A fix release: problems the app used to work around without a word are now recorded.
+A speed release: the first scan for **similar videos** (Duplicates › Also look for) is about 3× faster.
 
-- If the app can't finish checking a change that a crash or power cut interrupted, it now says so (once),
-  instead of carrying on silently. Look in History to see where that change stands.
-- Other worked-around problems go to the error log (`~/.local/share/mediasweep/errors/`) as warnings:
-  a video with subtitles added that couldn't keep the original's date, Undo that couldn't put a folder back,
-  HEIC support failing to load, thumbnails or Compare pictures that couldn't be made, and settings files
-  that couldn't be read or saved. As before, your home folder, user name and keys are hidden in the log.
+- Each video is decoded with one thread, which is much quicker for a single frame, and up to 8 at once instead of 3.
+- Only videos of about the same length *and* shape are compared (an upright clip can't be a copy of a wide one).
+- The middle frame is looked at first; the other four are read only when that frame could match.
+
+The same copies are found as before; later scans reuse what was learned, as in 0.6.1.
 
 New in 0.6.0, if you're coming from 0.3.7: the new look, **similar videos**, **import from phone** and the
 error dialog. See the 0.6.0 release for details.

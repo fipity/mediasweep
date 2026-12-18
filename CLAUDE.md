@@ -409,3 +409,4 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - **Faster similar videos**: one decoding thread per ffmpeg and up to 8 at once (2.2x), a shape check, and a first
   look at the middle frame before the other four; same groups. A made-up worst case (22 clips of ~10 s): 8.4 s ->
   2.7 s, 110 -> 77 frames. 323 tests + 6 fs.
+- **0.6.2 released**: the faster similar-videos scan.
