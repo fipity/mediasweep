@@ -70,6 +70,8 @@ class Config:
     map_tiles_online: bool = False      # OpenStreetMap tiles: opt-in, the tile server sees the viewed area
     # Duplicates: extra searches run with "Scan for duplicates"
     find_similar_photos: bool = True
+    # Empty folders
+    empty_folders_leftovers: bool = True   # folders with only desktop.ini/Thumbs.db/.DS_Store count as empty
     find_movie_versions: bool = True
     find_similar_videos: bool = False  # needs ffmpeg; the first scan of many videos is slow (then cached)
     similarity_threshold: int = 8      # dHash bits (of 64) that may differ for photos to count as similar

@@ -38,7 +38,7 @@ class PhotoScan:
     duplicates_checked: bool = False
 
 
-class _ProjectCheck:
+class ProjectCheck:
     """Is a path inside a code project? (read-only: looks for marker files in parent folders)"""
 
     def __init__(self, stop_at: list[str]):
@@ -66,6 +66,9 @@ class _ProjectCheck:
         for s in seen:
             self.cache[s] = result
         return result
+
+
+_ProjectCheck = ProjectCheck   # older name
 
 
 def find_media(roots: list[str], drives: list[Drive], reader: MetaReader, excludes: list[str] = (),
