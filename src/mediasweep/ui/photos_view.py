@@ -29,7 +29,8 @@ from .map_view import MapView
 from .preview_table import PreviewTable
 from .thumb_loader import loader
 from .workers import ApplyJob, PhotoScanJob, PlacesDownloadJob
-from . import theme, widgets
+from ..core import applog
+from . import errors, theme, widgets
 from .photo_cards import ROLE_CARD, EventCards, PhotoGrid
 from .plan_views import BeforeAfter
 
@@ -160,8 +161,7 @@ class PlacesDialog(QDialog):
         job.signals.progress.connect(self._progress)
         job.signals.finished.connect(self._done)
         job.signals.cancelled.connect(lambda: self.status.setText("Stopped. Nothing was changed."))
-        job.signals.failed.connect(lambda tb: (self.go.setEnabled(True),
-                                               self.status.setText("Download failed: " + tb.strip().splitlines()[-1])))
+        job.signals.failed.connect(self._failed)
         self._job = job
         self.go.setEnabled(False)
         self.au.setEnabled(False)
@@ -179,6 +179,11 @@ class PlacesDialog(QDialog):
     def _done(self, result: dict) -> None:
         self.status.setText("Done: " + ", ".join(f"{n:,} {k}" for k, n in result.items()))
         self.accept()
+
+    def _failed(self, tb: str) -> None:
+        """Usually no internet: say it here and keep the details in the error log, no extra window."""
+        self.go.setEnabled(True)
+        self.status.setText("Download failed: " + applog.report(tb, "downloading place names").summary)
 
     def _cancel(self) -> None:
         if self.control and self.go.isEnabled() is False:
@@ -474,7 +479,7 @@ class PhotosView(QWidget):
     def _failed(self, tb: str, back: str) -> None:
         self._busy(False)
         self.stage.emit(back)
-        QMessageBox.warning(self, "Error", tb[-3000:])
+        errors.show_failure(tb, "reading photos & videos" if back == "choose" else "sorting photos & videos", self)
 
     def find(self, roots: list[str] | None = None) -> None:
         roots = roots or self.drives_panel.selected_roots()

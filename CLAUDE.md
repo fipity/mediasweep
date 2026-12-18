@@ -123,6 +123,10 @@ src/mediasweep/
                          extra copies of exact groups, scanned roots) -> cache/drive-stats.json (0600, no file names)
     history.py           history.db (batches, ops: pending->done/failed/skipped/restored, paths relative
                          to drive UUID) + plain-text logs/; write-ahead so crashes can be reconciled
+    applog.py            error log: data/errors/mediasweep.log (rotating 3 x 1 MiB, dir 0700, files 0600), every line
+                         through redact() (home -> ~, user in /run/media|/media -> <user>, api_key/token/password/
+                         Bearer blanked); report(tb, where) -> ErrorReport(summary, details, key); install_hooks
+                         (sys + threading excepthook); crash.log via faulthandler, take_previous_crash() on next start
   ui/                    PySide6 only
     theme.py             THE design system: Colours (LIGHT/DARK, WCAG AA checked by tests), SPACE, RADIUS, TYPE,
                          MOTION_MS; ThemeManager (Fusion + palette + generated stylesheet; follows Qt colorScheme live,
@@ -191,6 +195,10 @@ src/mediasweep/
                          the whole event via PreviewModel.setData; data in ROLE_CARD) and PhotoGrid (thumbnails of the
                          PreviewTable's proxy, shared selection, companions hidden, badge/Enter/X ticks one photo,
                          Space/double-click = Quick Look)
+    errors.py            ErrorDialog (plain message, summary, Show details, Copy details, Open log folder, Close) +
+                         Reporter (any thread -> UI thread, one dialog at a time, same problem shown once a session);
+                         install() in app.py; show_failure(tb, where, parent) for every job's failed signal;
+                         open_log_folder (main menu > Open error log folder)
     toast.py             Toaster(window).show(text, kind ok/info/warn, action=(label, fn)): bottom-centre, max 3,
                          pause on hover, screen-reader Alert; main_window.toast(). Never the only place a result is said
     quick_look.py        quick_look(parent, paths, index, follow): Space in dup cards / photo grid / file list (context
@@ -250,6 +258,8 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
   new file's size, trash_rel = original), mkdir, rmdir (a folder the batch
   left empty; undo recreates it). A FileMove with action="trash" goes to its drive's Trash inside any Plan. Paths are stored
   relative to their drive; copy_move also stores dst_drive_uuid and trash_rel (original's Trash spot).
+- Unexpected errors: a job's `failed` handler calls `errors.show_failure(tb, "what it was doing", self)`; never put
+  a raw traceback in a QMessageBox. Anything written to the error log goes through applog (redacted).
 - New tools should: build a Plan with make_move -> validate -> show PreviewTable -> ApplyJob ->
   reload History. In the UI: a view with stage/progressed/said signals inside a ToolWizard (main_window._wire). Never call os.rename/shutil.move directly.
 - FAT/exFAT can't store dates before 1980 and keep mtimes to 2 s; compare with tolerance.
@@ -362,3 +372,6 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
   hints, middle-elided paths), "~" for home paths in the Duplicates pane and Trash confirmation, Done buttons wrap
   into rows, README screenshots + `docs/demo.gif` (`demo/screenshots.py --set gif`), `docs/showcase.md` (30 s Reel
   shot list). 301 tests + 6 fs.
+- **Error log**: unexpected errors (UI thread, worker threads, background jobs, start-up) are written to a private,
+  redacted log and shown once in a plain dialog (Copy details, Open log folder); hard crashes are caught by
+  faulthandler and mentioned on the next start. Main menu > Open error log folder. 311 tests + 6 fs.

@@ -22,7 +22,7 @@ from ..core.eta import Eta
 from ..core.history import History
 from ..core.scanner import ScanControl
 from ..core.scanstats import StatsStore, summarise
-from . import theme, widgets
+from . import errors, theme, widgets
 from .drives_panel import DrivesPanel
 from .dupes_view import ExactDupesView
 from .fmt import human_size
@@ -565,13 +565,14 @@ class MainWindow(QMainWindow):
         self.dup_wizard.choose.say("Scan cancelled. Nothing was changed.")
 
     def _on_failed(self, tb: str) -> None:
-        self._set_scanning(False)
         w = self.dup_wizard
+        scanning = w.step == SCAN
+        self._set_scanning(False)
         if w.step in (SCAN, APPLY):
             w.go(REVIEW if w.step == APPLY else CHOOSE)
         self.status.setText("Something went wrong. Anything that was changed is listed in History.")
         self.history_view.reload()
-        QMessageBox.warning(self, "Unexpected error", tb[-3000:])
+        errors.show_failure(tb, "scanning for duplicates" if scanning else "moving duplicates to the Trash", self)
 
     def _save_dup_options(self) -> None:
         self.config.find_similar_photos = self.opt_similar.isChecked()
@@ -708,6 +709,7 @@ class MainWindow(QMainWindow):
                 ("Keyboard shortcuts", "keyboard", "F1", self.show_shortcuts),
                 ("Settings", "settings", "Ctrl+,", lambda: self.show_page("settings")),
                 ("About mediasweep", "info", "", self._about),
+                ("Open error log folder", "file-text", "", errors.open_log_folder),
                 None,
                 ("Quit", "x", "Ctrl+Q", self.close)):
             if item is None:

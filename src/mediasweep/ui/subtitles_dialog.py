@@ -20,7 +20,7 @@ from .fmt import human_size
 from ..core.eta import Eta
 from .progress import show as show_progress
 from .preview_table import PreviewTable
-from . import theme
+from . import errors, theme
 
 
 def plural(n: int, word: str) -> str:
@@ -219,7 +219,7 @@ class SubtitlesDialog(QDialog):
     def _failed(self, text: str) -> None:
         self._busy(False)
         if "Traceback" in text:
-            QMessageBox.warning(self, "Error", text[-3000:])
+            errors.show_failure(text, "adding subtitles", self)
         else:
             self.status.setText(theme.span(text, "trash"))
 

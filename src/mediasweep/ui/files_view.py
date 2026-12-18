@@ -20,7 +20,7 @@ from ..core.fsnames import family
 from ..core.movetool import build_move_plan
 from ..core.plan import Plan, UnknownDrive
 from ..core.scanner import ScanControl
-from . import theme, widgets
+from . import errors, theme, widgets
 from .fmt import human_size
 from .plan_views import BeforeAfter
 from .preview_table import PreviewTable
@@ -293,7 +293,10 @@ class MoveView(QWidget):
             return
         self._busy = False
         self.find_btn.setEnabled(True)
-        self.said.emit(text if "\n" not in text.strip() else "Something went wrong: " + text.strip().splitlines()[-1])
+        if "\n" in text.strip():
+            errors.show_failure(text, "looking at the files", self)
+            text = "Something went wrong: " + text.strip().splitlines()[-1]
+        self.said.emit(text)
         self.stage.emit("choose")
 
     # --- review --------------------------------------------------------------------------------------------
@@ -360,5 +363,5 @@ class MoveView(QWidget):
 
     def _apply_failed(self, tb: str) -> None:
         self.control = None
-        QMessageBox.warning(self, "Unexpected error", tb[-3000:])
+        errors.show_failure(tb, "moving files", self)
         self.stage.emit("review")

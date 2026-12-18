@@ -19,7 +19,7 @@ from ..core.plan import FileMove, Plan
 from ..core.scanner import ScanControl
 from .preview_table import PreviewTable
 from .workers import ApplyJob, RenamerJob
-from . import theme, widgets
+from . import errors, theme, widgets
 from .plan_views import BeforeAfter
 from .renamer_matches import POSTER, TitleList
 
@@ -308,7 +308,7 @@ class RenamerView(QWidget):
     def _failed(self, tb: str, back: str) -> None:
         self._busy(False)
         self.stage.emit(back)
-        QMessageBox.warning(self, "Error", tb[-3000:])
+        errors.show_failure(tb, "looking up movies & TV" if back == "choose" else "renaming", self)
 
     def find(self, roots: list[str] | None = None) -> None:
         roots = roots or self.drives_panel.selected_roots()

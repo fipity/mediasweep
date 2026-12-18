@@ -16,7 +16,18 @@ def isolated_dirs(tmp_path):
     Uses its own MonkeyPatch, so a test calling monkeypatch.undo() can't switch the isolation off."""
     monkeypatch = pytest.MonkeyPatch()
     yield _isolate(tmp_path, monkeypatch)
+    _close_app_log()
     monkeypatch.undo()
+
+
+def _close_app_log():
+    """The error log's file handler points into this test's temp dir: close it so the next test starts clean."""
+    import logging
+
+    log = logging.getLogger("mediasweep")
+    for h in list(log.handlers):
+        log.removeHandler(h)
+        h.close()
 
 
 def _isolate(tmp_path, monkeypatch):
