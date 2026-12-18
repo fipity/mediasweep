@@ -205,3 +205,61 @@ def test_first_look_gate():
     assert sv.same_shape((0, 0), (1080, 1920))
     full = sv.fingerprint("x", 10.0, lambda p, t: bytes(sv.GRAB * sv.GRAB * 3))
     assert sv.is_full(full) and sv.middle_of(full) == full[2 * sv._FRAME.size:3 * sv._FRAME.size]
+
+
+def test_lengths_read_several_at_once_and_cancel_stops_between_batches(tmp_path):
+    import threading
+    import time
+
+    from mediasweep.core.scanner import Cancelled, ScanControl
+    root = tmp_path / "disk"
+    d = make_drive(root, "DISK-1")
+    for i in range(40):
+        write(root / f"clip{i:02}.mp4", f"{i + 10}:{10 + i * 5}.0:0:1920:1080")   # all different lengths
+    lock, running, most, probed = threading.Lock(), [0], [0], []
+
+    def slow_probe(path):
+        with lock:
+            running[0] += 1
+            most[0] = max(most[0], running[0])
+        time.sleep(0.02)
+        with lock:
+            running[0] -= 1
+            probed.append(path)
+        return fake_probe(path)
+
+    entries = scan([str(root)], [d], []).entries
+    res = sv.find_similar_videos(entries, [d], None, drive_present=present, prober=slow_probe,
+                                 grabber=fake_grab([]), workers=4)
+    assert most[0] == 4 and len(probed) == 40 and not res.groups     # no two the same length: nothing decoded
+
+    control, seen = ScanControl(), []
+
+    def stop_after_first(p):
+        seen.append(p.done)
+        control.cancel()
+    probed.clear()
+    with pytest.raises(Cancelled):
+        sv.find_similar_videos(entries, [d], None, control=control, progress=stop_after_first, drive_present=present,
+                               prober=slow_probe, grabber=fake_grab([]), workers=4)
+    assert seen == [16] and len(probed) == 16     # one batch (4 workers x 4), then Cancel took effect
+
+
+def test_unplugged_drive_while_reading_lengths(tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    da, db = make_drive(a, "DISK-A"), make_drive(b, "DISK-B")
+    write(a / "beach.mp4", "1:42.0:0:1920:1080")
+    write(a / "beach-small.mp4", "1:42.2:5:848:480")
+    for i in range(3):
+        write(b / f"x{i}.mp4", f"1:42.{i}:0:1920:1080")
+    entries = scan([str(a), str(b)], [da, db], []).entries
+    shutil.rmtree(b)                                                   # DISK-B pulled out after the file scan
+    cache = HashCache()
+    res = sv.find_similar_videos(entries, [da, db], cache, prober=fake_probe, grabber=fake_grab([]), workers=3,
+                                 drive_present=lambda d: d.uuid != "DISK-B")
+    assert res.stale_drives == {"DISK-B"}
+    assert [sorted(f.entry.drive_uuid for f in g.files) for g in res.groups] == [["DISK-A", "DISK-A"]]
+    # nothing about DISK-B's files was cached, so they're read again once it's back
+    assert all(cache.lookup_vhash("DISK-B", e.relpath, e.size, e.mtime_ns) is False
+               for e in entries if e.drive_uuid == "DISK-B")
+    cache.close()

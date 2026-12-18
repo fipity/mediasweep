@@ -44,7 +44,8 @@ src/mediasweep/
     dupes/similar.py     fingerprint (Pillow: dHash 9x8 + 3x3 colour layout, EXIF rotation; too plain -> None),
                          similar_pairs (numpy blocks: hamming <= threshold AND aspect AND colour), find_similar
                          (cache.phash table, union-find groups, kind="similar")
-    dupes/similar_videos.py find_similar_videos: ffprobe length + shape (rotation applied) for every video; pairs of
+    dupes/similar_videos.py find_similar_videos: ffprobe length + shape (rotation applied, WORKERS at once, cache/drive
+                         checks on the scan thread, batches of 4 x WORKERS) for every video; pairs of
                          about the same length (max(0.5 s, 1 %)) and shape -> first look: middle frame only ->
                          maybe_alike (GATE x tolerances; colour alone when plain) -> closer look: the other 4 frames
                          (10..90 %) -> compare: >= 3 detailed frames, all but 1 within threshold. ffmpeg exact seek,
@@ -410,3 +411,5 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
   look at the middle frame before the other four; same groups. A made-up worst case (22 clips of ~10 s): 8.4 s ->
   2.7 s, 110 -> 77 frames. 323 tests + 6 fs.
 - **0.6.2 released**: the faster similar-videos scan.
+- **Parallel video lengths**: ffprobe runs WORKERS at once too; 400 videos 22.9 s -> 3.4 s. A drive unplugged while
+  reading lengths is marked stale and nothing of it is cached. 325 tests + 6 fs.

@@ -203,8 +203,8 @@ def find_similar_videos(entries: list[FileEntry], drives: list[Drive], cache: Ha
     by_uuid = {d.uuid: d for d in drives}
     videos = collapse_hardlinks([e for e in entries if os.path.splitext(e.path)[1].lower() in VIDEO_EXTS
                                  and e.path not in exclude])
-    prog = Progress(phase="Reading video lengths", total=len(videos))
     known: list[tuple[DupFile, float, int, int, bytes | None]] = []
+    workers = max(1, workers)
 
     def gone(e: FileEntry, exc: OSError) -> bool:
         d = by_uuid.get(e.drive_uuid)
@@ -213,30 +213,52 @@ def find_similar_videos(entries: list[FileEntry], drives: list[Drive], cache: Ha
             return True
         return False
 
-    for n, f in enumerate(videos):
-        control.checkpoint()
-        e = f.entry
-        if e.drive_uuid in result.stale_drives:
-            continue
-        row = cache.lookup_vhash(e.drive_uuid, e.relpath, e.size, e.mtime_ns) if cache else False
-        if row is False:
-            try:
-                os.stat(e.path)
-            except OSError as exc:
-                if gone(e, exc):
-                    continue
-            dur, w, h = prober(e.path)
-            row = (dur, w, h, None)
-            if cache:
-                cache.store_vhash(e.drive_uuid, e.relpath, e.size, e.mtime_ns, dur, w, h)
-        dur, w, h, frames = row
-        if dur < MIN_DURATION:
+    def keep(f: DupFile, row: tuple[float, int, int, bytes | None]) -> None:
+        if row[0] < MIN_DURATION:
             result.skipped += 1
         else:
-            known.append((f, dur, w, h, frames))
-        if progress and n % 10 == 0:
-            prog.files, prog.bytes, prog.current, prog.done = n, prog.bytes + e.size, e.path, n
-            progress(prog)
+            known.append((f, *row))
+
+    # Lengths and shapes: cached ones straight away, the rest from ffprobe, `workers` at once (each takes ~35 ms
+    # of mostly waiting, so one at a time was the slow part of a first scan). The pool only runs ffprobe: the
+    # cache and the drive checks stay on this thread.
+    to_probe: list[DupFile] = []
+    for f in videos:
+        e = f.entry
+        row = cache.lookup_vhash(e.drive_uuid, e.relpath, e.size, e.mtime_ns) if cache else False
+        if row is False:
+            to_probe.append(f)
+        else:
+            keep(f, row)
+    prog = Progress(phase="Reading video lengths", total=len(videos))
+    prog.done = prog.files = len(videos) - len(to_probe)
+
+    def look(e: FileEntry) -> tuple[float, int, int] | OSError:
+        try:
+            os.stat(e.path)
+        except OSError as exc:
+            return exc
+        return prober(e.path)
+
+    batch = workers * 4      # big enough to keep every worker busy, small enough that Pause and Cancel act quickly
+    with ThreadPoolExecutor(workers) as pool:
+        for s in range(0, len(to_probe), batch):
+            control.checkpoint()
+            part = [f for f in to_probe[s:s + batch] if f.entry.drive_uuid not in result.stale_drives]
+            for f, got in zip(part, pool.map(look, [f.entry for f in part])):
+                e = f.entry
+                if isinstance(got, OSError):
+                    if not gone(e, got):
+                        keep(f, (0.0, 0, 0, None))   # unreadable now (permissions, just deleted): not cached,
+                    continue                         # so the next scan tries again
+                if cache:
+                    cache.store_vhash(e.drive_uuid, e.relpath, e.size, e.mtime_ns, *got)
+                keep(f, (*got, None))
+            prog.done = prog.files = prog.done + len(to_probe[s:s + batch])
+            if progress and part:
+                prog.current, prog.bytes = part[-1].entry.path, prog.bytes + sum(f.entry.size for f in part)
+                progress(prog)
+    known = [k for k in known if k[0].entry.drive_uuid not in result.stale_drives]
 
     # Only videos with another of about the same length and shape can match.
     known.sort(key=lambda k: k[1])
@@ -248,7 +270,6 @@ def find_similar_videos(entries: list[FileEntry], drives: list[Drive], cache: Ha
             if same_shape(known[i][2:4], known[j][2:4]):
                 near.append((i, j))
     candidates = {i for pair in near for i in pair}
-    workers = max(1, workers)
 
     def run(phase: str, todo: list[int], take: Callable[[int], bytes]) -> None:
         """take(i) for each, `workers` at once, a batch at a time so Pause and Cancel take effect quickly."""
