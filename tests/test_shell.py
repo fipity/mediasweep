@@ -60,7 +60,7 @@ def test_sidebar_pages_and_shortcuts(win, qtbot):
     assert win.drives_panel.parent() is not None and win.drives_panel.isVisibleTo(win)  # shared panel moved here
     qtbot.keyClick(win, Qt.Key_2, Qt.ControlModifier)
     assert win.current_page() == "duplicates"
-    qtbot.keyClick(win, Qt.Key_7, Qt.ControlModifier)
+    qtbot.keyClick(win, Qt.Key_8, Qt.ControlModifier)        # Ctrl+6 is Empty folders, Ctrl+7 History
     assert win.current_page() == "settings" and win.settings_page.dialog is not None
     win.open_settings()                      # tools' "Home area…" buttons land on the Settings page
     assert win.current_page() == "settings"

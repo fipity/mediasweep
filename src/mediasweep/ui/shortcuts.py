@@ -10,7 +10,8 @@ from . import theme, widgets
 
 SHORTCUTS = [
     ("Anywhere", [
-        ("Ctrl+1 … Ctrl+7", "Home, Duplicates, Movies & TV, Photos & Videos, Files, History, Settings"),
+        ("Ctrl+1 … Ctrl+8", "Home, Duplicates, Movies & TV, Photos & Videos, Files, Empty folders, History, "
+                            "Settings"),
         ("Ctrl+O", "Scan a folder for duplicates"),
         ("Ctrl+F", "Filter the list on this page"),
         ("Ctrl+Z", "Undo the last change (asks first)"),

@@ -143,6 +143,13 @@ class MainWindow(DuplicatesMixin, TidyMixin, MenuMixin, QMainWindow):
         self._wire(self.photos, self.photo_wizard)
         self._wire(self.files, self.files_wizard)
         self.files.applied.connect(self.history_view.reload)
+        from .empty_view import HINT as EMPTY_HINT, EmptyFoldersView
+
+        self.empty = EmptyFoldersView(self.drives_panel, self.config)
+        self.empty.applied.connect(self._batch_applied)
+        self.empty_wizard = ToolWizard(["Choose", "Look", "Review", "Remove", "Done"], self.empty.options,
+                                       [self.empty.find_btn], self.empty, EMPTY_HINT)
+        self._wire(self.empty, self.empty_wizard)
 
         # Pages
         self.sidebar = Sidebar()
@@ -174,6 +181,9 @@ class MainWindow(DuplicatesMixin, TidyMixin, MenuMixin, QMainWindow):
         subs.clicked.connect(self.renamer.add_subtitles)
         files_hdr.actions.addWidget(subs)
         self._add_page("files", self._tool_page(files_hdr, self.files_wizard, drives=False))
+        self._add_page("empty", self._tool_page(widgets.PageHeader(
+            "Empty folders", "Find folders with nothing in them and remove them. Your own special folders, "
+            "libraries, hidden folders and code projects are never touched."), self.empty_wizard))
         self._add_page("history", self._plain_page(widgets.PageHeader(
             "History", "Every change mediasweep made. Undo a whole batch or single files; nothing is overwritten."),
             self.history_view))
@@ -189,6 +199,8 @@ class MainWindow(DuplicatesMixin, TidyMixin, MenuMixin, QMainWindow):
             "photos": DropZone(self.pages["photos"], "Drop to sort the photos & videos in these folders",
                                lambda f: self._drop_on("photos", self.photos.find, f)),
             "files": DropZone(self.pages["files"], "Drop a folder to move the files in it", self._drop_on_files),
+            "empty": DropZone(self.pages["empty"], "Drop to look for empty folders in these folders",
+                              lambda f: self._drop_on("empty", self.empty.find, f)),
         }
 
         central = QWidget()
@@ -333,8 +345,10 @@ class MainWindow(DuplicatesMixin, TidyMixin, MenuMixin, QMainWindow):
         phone = getattr(view, "phone", None)
         if step == "scan":
             title = (f"Reading {phone.name}" if phone else "Looking for photos & videos") \
-                if view is self.photos else ("Looking at the files" if view is self.files else "Looking for movies & TV")
-            wiz.progress.start(title, "smartphone" if phone else "scan-search",
+                if view is self.photos else ("Looking at the files" if view is self.files else
+                                             "Looking for empty folders" if view is self.empty else
+                                             "Looking for movies & TV")
+            wiz.progress.start(title, "smartphone" if phone else "folder-x" if view is self.empty else "scan-search",
                                safe="Nothing on your drives changes while this runs." if not phone
                                else "Nothing on the phone is changed.")
             wiz.go(SCAN)
@@ -348,6 +362,8 @@ class MainWindow(DuplicatesMixin, TidyMixin, MenuMixin, QMainWindow):
                 title, icon_name = ("Copying from the phone", "smartphone") if phone else ("Sorting", "folder-tree")
             elif view is self.files:
                 title, icon_name = "Moving files", "folder-input"
+            elif view is self.empty:
+                title, icon_name = "Removing empty folders", "folder-x"
             else:
                 title, icon_name = "Renaming & moving", "clapperboard"
             wiz.progress.start(title, icon_name, safe="Every step is written to History first, so it can be undone.")

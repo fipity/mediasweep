@@ -34,7 +34,7 @@ def file_items(view):
 def test_main_window_builds(qtbot):
     w = MainWindow()
     qtbot.addWidget(w)
-    assert list(w.pages) == ["home", "duplicates", "movies", "photos", "files", "history", "settings"]
+    assert list(w.pages) == ["home", "duplicates", "movies", "photos", "files", "empty", "history", "settings"]
     assert not w.exact.trash_btn.isEnabled()  # trashing is Phase 2
 
 

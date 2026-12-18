@@ -306,3 +306,41 @@ class PlacesDownloadJob(QRunnable):
         finally:
             if db:
                 db.close()
+
+
+class EmptyScanSignals(QObject):
+    progress = Signal(str, int, int, str)   # phase, done, total (0 = unknown), path
+    finished = Signal(object)               # validated Plan
+    cancelled = Signal()
+    failed = Signal(str)
+
+
+class EmptyScanJob(QRunnable):
+    """Look for empty folders (read-only) and build the validated removal Plan."""
+
+    def __init__(self, roots: list[str], drives, config, leftovers: bool, control: ScanControl):
+        super().__init__()
+        self.setAutoDelete(True)
+        self.roots, self.drives, self.config, self.leftovers, self.control = roots, drives, config, leftovers, control
+        self.signals = EmptyScanSignals()
+
+    def run(self) -> None:
+        from ..core import emptydirs
+        from ..core.plan import validate
+
+        history = None
+        try:
+            history = History()
+            ours = emptydirs.emptied_recently(history, self.drives)
+            res = emptydirs.find_empty_dirs(
+                self.roots, self.drives, self.config, leftovers=self.leftovers, recently_emptied=ours,
+                control=self.control,
+                progress=lambda p: self.signals.progress.emit(p.phase, p.done, 0, p.current))
+            self.signals.finished.emit(validate(emptydirs.build_plan(res)))
+        except Cancelled:
+            self.signals.cancelled.emit()
+        except Exception:
+            self.signals.failed.emit(traceback.format_exc())
+        finally:
+            if history:
+                history.close()

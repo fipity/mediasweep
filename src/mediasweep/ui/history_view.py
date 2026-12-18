@@ -94,7 +94,9 @@ class HistoryView(QWidget):
         for b in self.history.batches():
             when = dt.datetime.fromtimestamp(b.created).strftime("%Y-%m-%d %H:%M")
             freed = human_size(b.freed) if b.kind == "trash" else ""
-            it = QTreeWidgetItem([when, b.title, str(b.count), freed, b.status])
+            count = (f"{b.folders} folder{'' if b.folders == 1 else 's'}" if b.kind == "empty-folders"
+                     else str(b.count))
+            it = QTreeWidgetItem([when, b.title, count, freed, b.status])
             it.setData(0, ROLE_ID, b.id)
             self.batches.addTopLevelItem(it)
             if b.id == current:

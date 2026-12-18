@@ -72,13 +72,13 @@ class PreviewModel(QAbstractTableModel):
             if c == 1:
                 return where(m.src, m.src_drive)
             if c == 2:
-                return "Trash" if m.action == "trash" else where(m.dst, m.dst_drive)
+                return {"trash": "Trash", "rmdir": "Removed"}.get(m.action) or where(m.dst, m.dst_drive)
             if c == 3:
                 return self.details(m)
             if c == 4:
                 return "; ".join(m.problems)
         if role == Qt.ToolTipRole:
-            return f"{m.src}\n→ {'Trash' if m.action == 'trash' else m.dst}" + ("\n\n" + "\n".join(m.problems) if m.problems else "")
+            return f"{m.src}\n→ {({'trash': 'Trash', 'rmdir': 'Removed'}).get(m.action, m.dst)}" + ("\n\n" + "\n".join(m.problems) if m.problems else "")
         if role == Qt.ForegroundRole:
             if c == 4 and m.problems:
                 return theme.brush("trash")

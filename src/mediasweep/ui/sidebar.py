@@ -21,6 +21,7 @@ PAGES = [  # key, label, icon, one-line description (tooltip)
     ("movies", "Movies & TV", "clapperboard", "Rename into Plex/Jellyfin folders"),
     ("photos", "Photos & Videos", "images", "Sort into event folders, import from a phone"),
     ("files", "Files", "folder-tree", "Move files to a folder, add subtitles"),
+    ("empty", "Empty folders", "folder-x", "Find and remove empty folders"),
     ("history", "History", "history", "Everything mediasweep changed, with Undo"),
     ("settings", "Settings", "settings", "Libraries, keys, theme, home area"),
 ]
