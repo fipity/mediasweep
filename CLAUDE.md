@@ -421,3 +421,4 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - **Read-only folders**: files in a read-only folder (on NTFS usually a folder Windows customised: desktop.ini + the
   read-only flag, which Linux obeys) are left alone with the reason before trashing or moving, instead of failing one
   by one; one such file no longer blocks a whole drive's trashing. 331 tests + 6 fs.
+- **0.6.4 released**: read-only folder check.

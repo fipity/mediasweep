@@ -297,8 +297,8 @@ on it in Windows). Renames and moves flag such files in the preview too.
 **Other Ubuntu releases**, or to build it yourself:
 
 ```bash
-packaging/build-deb.sh            # makes dist/mediasweep_0.6.3_amd64.deb (needs internet for PyPI)
-sudo apt install ./dist/mediasweep_0.6.3_amd64.deb
+packaging/build-deb.sh            # makes dist/mediasweep_0.6.4_amd64.deb (needs internet for PyPI)
+sudo apt install ./dist/mediasweep_0.6.4_amd64.deb
 ```
 
 The package installs to `/opt/mediasweep` with its own Python environment
