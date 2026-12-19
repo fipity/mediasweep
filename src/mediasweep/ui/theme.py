@@ -51,6 +51,8 @@ class Colours:
     cat_documents: str
     cat_archives: str
     cat_other: str
+    cat_mixed: str       # a block map folder with no main kind
+    cat_smaller: str     # the block map's "N smaller" block
     free: str            # free space in usage bars
 
 
@@ -60,8 +62,8 @@ LIGHT = Colours(
     accent="#0D6D65", accent_hover="#0A5A53", on_accent="#FFFFFF",
     keep="#13703A", trash="#B8231A", review="#8C5200", info="#1D5FD1",
     canvas="#2A2A2E", map_bg="#EEF2F5", map_grid="#C9D3DC", shadow_rgb="#141428",
-    cat_photos="#0D9488", cat_videos="#6366F1", cat_music="#D97706", cat_documents="#2563EB",
-    cat_archives="#9333EA", cat_other="#8A8A94", free="#E4E4EA",
+    cat_photos="#0D9488", cat_videos="#5F62F0", cat_music="#D97706", cat_documents="#2563EB",
+    cat_archives="#9333EA", cat_other="#8A8A94", cat_mixed="#5B7083", cat_smaller="#C4C4CC", free="#E4E4EA",
 )
 DARK = Colours(
     window="#16161A", sidebar="#1D1D22", card="#24242A", card_hover="#2C2C33", raised="#2C2C33",
@@ -70,7 +72,7 @@ DARK = Colours(
     keep="#4ADE80", trash="#FF7A70", review="#FBBF24", info="#7DB3FF",
     canvas="#101012", map_bg="#1F2328", map_grid="#3A424B", shadow_rgb="#000000",
     cat_photos="#2DD4BF", cat_videos="#818CF8", cat_music="#FBBF24", cat_documents="#60A5FA",
-    cat_archives="#C084FC", cat_other="#8A8A94", free="#34343C",
+    cat_archives="#C084FC", cat_other="#8A8A94", cat_mixed="#7C8EA0", cat_smaller="#4A4A54", free="#34343C",
 )
 
 SPACE = {"xs": 4, "s": 8, "m": 12, "l": 16, "xl": 24, "xxl": 32, "xxxl": 48}

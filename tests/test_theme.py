@@ -26,6 +26,14 @@ def test_text_meets_wcag_aa(pal):
             assert theme.contrast(getattr(pal, name), getattr(pal, bg)) >= 3
 
 
+@pytest.mark.parametrize("pal", [theme.LIGHT, theme.DARK], ids=["light", "dark"])
+def test_block_map_labels_readable(pal):
+    for f in pal.__dataclass_fields__:              # the block map writes names on these, in text or card colour
+        if f.startswith("cat_"):
+            v = getattr(pal, f)
+            assert max(theme.contrast(v, pal.text), theme.contrast(v, pal.card)) >= 4.5, f
+
+
 def test_no_hard_coded_colours_outside_the_theme():
     pattern = re.compile(r"#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b|QColor\(\s*\d|Qt\.(white|black|red|gray|darkGray)\b")
     bad = [f"{p.name}:{n}" for p in UI.glob("*.py") if p.name != "theme.py"
