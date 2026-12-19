@@ -127,3 +127,39 @@ def test_both_copies_ticked_count_as_no_copy(tmp_path):
     assert res.only_copy_bytes([X]) == 0
     assert near(res.only_copy_bytes([X, Y]), 4 * MiB)
     assert near(res.only_copy_bytes([str(x), str(y)]), 4 * MiB)
+
+
+def test_many_identical_copies_stay_fast(tmp_path):
+    d, lap, cache, stats = setup(tmp_path)
+    n = 2000                                                     # desktop.ini-style: one hash, thousands of files
+    for i in range(n):
+        p = tmp_path / "d" / "B" / f"c{i:04}" / "desktop.ini"
+        p.parent.mkdir(parents=True)
+        p.write_bytes(b"[x]")
+        remember(cache, d, p, "SAME")
+    cache.flush()
+    t = time.perf_counter()
+    idx = space.CopyIndex.build(cache, stats, [d, lap], [str(tmp_path / "d")])
+    res = space.look_space([str(tmp_path / "d")], [d, lap], Config(), copies=idx, drive_present=present)
+    b = res.find(str(tmp_path / "d" / "B"))
+    assert b.copy_bytes == b.bytes and b.no_copy_bytes == 0
+    assert res.only_copy_bytes([b.path]) == b.bytes              # every copy is going
+    half = [c.path for c in res.children(b.id)[: n // 2]]
+    assert res.only_copy_bytes(half) == 0                        # the other half stays
+    assert time.perf_counter() - t < 5
+
+
+def test_copy_trashed_earlier_is_gone(tmp_path):
+    d, lap, cache, stats = setup(tmp_path)
+    x = blob(tmp_path / "d" / "X" / "a", 2 * MiB)
+    y = blob(tmp_path / "d" / "Y" / "a", 2 * MiB)
+    remember(cache, d, x, "H1")
+    remember(cache, d, y, "H1")
+    cache.flush()
+    idx = space.CopyIndex.build(cache, stats, [d, lap], [str(tmp_path / "d")])
+    res = space.look_space([str(tmp_path / "d")], [d, lap], Config(), copies=idx, drive_present=present)
+    Y = str(tmp_path / "d" / "Y")
+    assert res.only_copy_bytes([Y]) == 0
+    os.rename(tmp_path / "d" / "X", tmp_path / "gone")           # trashed, then Keep looking
+    res.forget([str(tmp_path / "d" / "X")])
+    assert near(res.only_copy_bytes([Y]), 2 * MiB)              # Y is now the last copy

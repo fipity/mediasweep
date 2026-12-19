@@ -67,6 +67,7 @@ class Folder:
     unreadable: int = 0           # unreadable folders at or below this one
     files_tickable: bool = True   # False inside hidden, excluded and rebuildable folders
     linked_bytes: int = 0         # bytes of hard-linked inodes counted in .bytes (each once)
+    newest_stale: bool = False    # something trashed since the look may have been the newest file below
     copy_bytes: int = 0           # files with a copy found elsewhere (duplicate scan)
     no_copy_bytes: int = 0        # files the duplicate scan found no copy of
     children: list[int] = field(default_factory=list)
@@ -98,6 +99,7 @@ class SpaceResult:
         self.looked = 0
         self.by_path: dict[str, int] = {}
         self.copies: CopyIndex | None = None     # what the duplicate scan knows (set by whoever looked)
+        self.space: dict[str, tuple[int | None, int]] = {}   # per drive: free now, already in its Trash
         # files >= MIN_LISTED
         self.f_size = np.zeros(0, np.int64)
         self.f_mtime = np.zeros(0, np.int64)
@@ -105,11 +107,13 @@ class SpaceResult:
         self.f_name: list[str] = []
         self.f_mark = np.zeros(0, np.int8)
         self.f_gone = np.zeros(0, bool)          # trashed since the look (forget)
-        # files with a copy elsewhere (any size): folder, size, name, the copies' paths
+        # files with a copy elsewhere (any size): folder, size, name, which hash (index into c_hashes)
         self.c_folder = np.zeros(0, np.int32)
         self.c_size = np.zeros(0, np.int64)
         self.c_name: list[str] = []
-        self.c_twins: list[list[str]] = []
+        self.c_hash = np.zeros(0, np.int32)
+        self.c_hashes: list[str] = []
+        self.c_gone = np.zeros(0, bool)
         # every hard-linked file (any size): device, inode, link count, size, folder
         self.l_dev = np.zeros(0, np.int64)
         self.l_ino = np.zeros(0, np.uint64)
@@ -117,6 +121,7 @@ class SpaceResult:
         self.l_size = np.zeros(0, np.int64)
         self.l_folder = np.zeros(0, np.int32)
         self.l_name: list[str] = []
+        self.l_gone = np.zeros(0, bool)
 
     # --- queries ---------------------------------------------------------------------------------------------
 
@@ -142,6 +147,15 @@ class SpaceResult:
             return []
         f = self.folders[fid]
         return self._files((self.f_folder >= f.id) & (self.f_folder <= f.end), n)
+
+    def file_why_not(self, f: SpaceFile) -> str:
+        """Why a listed file can't be ticked on its own, or ""."""
+        folder = self.folders[f.folder]
+        if not folder.files_tickable:
+            return folder.why_not if folder.why_not in (HIDDEN, EXCLUDED) else WHOLE_ONLY
+        if os.path.basename(f.path).startswith("."):
+            return HIDDEN
+        return ""
 
     def find(self, path: str) -> Folder | SpaceFile | None:
         path = os.path.normpath(path)
@@ -178,49 +192,56 @@ class SpaceResult:
         files = [p for p in dict.fromkeys(files) if not covered(self.by_path[os.path.dirname(p)])]
         return merged, files
 
+    def _entry(self, folder_col: np.ndarray, names: list[str], path: str) -> int | None:
+        """Index of a file in one of the column sets, by its folder and name."""
+        fid = self.by_path.get(os.path.dirname(path))
+        if fid is None:
+            return None
+        name = os.path.basename(path)
+        return next((int(i) for i in np.nonzero(folder_col == fid)[0] if names[i] == name), None)
+
     def freed_bytes(self, paths: list[str]) -> int:
         """Space the Trash would hold once emptied if these went: a hard-linked file only counts when every link
-        to it goes (its link count says how many there are, also outside what was looked at)."""
+        to it goes (its link count says how many there are, also outside what was looked at). Vectorised: it runs
+        on every tick."""
         ranges, files = self._ranges(paths)
-        total = 0
-        for lo, _hi in ranges:
-            f = self.folders[lo]
-            total += f.bytes - f.linked_bytes
-        unlinked_files = set(files)
-        inside = np.zeros(len(self.l_size), bool)
-        for lo, hi in ranges:
-            inside |= (self.l_folder >= lo) & (self.l_folder <= hi)
-        for i in range(len(self.l_size)):
-            p = os.path.join(self.folders[int(self.l_folder[i])].path, self.l_name[i])
-            if p in unlinked_files:
+        total = sum(max(0, self.folders[lo].bytes - self.folders[lo].linked_bytes) for lo, _hi in ranges)
+        inside = _in_ranges(self.l_folder, ranges)
+        for p in files:
+            i = self._entry(self.l_folder, self.l_name, p)
+            if i is not None:
                 inside[i] = True
-                unlinked_files.discard(p)
-        for p in unlinked_files:
+                continue
             hit = self.find(p)
-            if hit is not None:
-                total += hit.size
-            else:
-                total += self._small_file_size(p)
+            total += hit.size if hit is not None else self._small_file_size(p)
+        if len(self.l_gone) == len(inside):
+            inside &= ~self.l_gone
         if inside.any():
-            gone: dict[tuple[int, int], int] = defaultdict(int)
-            size: dict[tuple[int, int], tuple[int, int]] = {}
-            for i in np.nonzero(inside)[0]:
-                key = (int(self.l_dev[i]), int(self.l_ino[i]))
-                gone[key] += 1
-                size[key] = (int(self.l_size[i]), int(self.l_nlink[i]))
-            total += sum(s for key, (s, nlink) in size.items() if gone[key] >= nlink)
+            dev, ino = self.l_dev[inside], self.l_ino[inside]
+            size, nlink = self.l_size[inside], self.l_nlink[inside]
+            order = np.lexsort((ino, dev))
+            dev, ino, size, nlink = dev[order], ino[order], size[order], nlink[order]
+            starts = np.r_[True, (dev[1:] != dev[:-1]) | (ino[1:] != ino[:-1])]
+            first = np.nonzero(starts)[0]
+            counts = np.diff(np.r_[first, len(dev)])
+            total += int(size[first][counts >= nlink[first]].sum())
         return total
 
     def forget(self, paths: list[str]) -> None:
         """Take trashed folders and files out of the totals, so the review can go on without looking again.
-        Hard-linked files are taken off as counted in each folder, which can leave a little behind."""
-        if len(self.f_gone) != len(self.f_size):
-            self.f_gone = np.zeros(len(self.f_size), bool)
+        Hard-linked files are taken off as counted in each folder, which can leave a little behind. A folder whose
+        newest file may have gone gets its newest change from the disk when it's next ticked (newest_stale)."""
+        for name, col in (("f_gone", self.f_size), ("l_gone", self.l_size), ("c_gone", self.c_size)):
+            if len(getattr(self, name)) != len(col):
+                setattr(self, name, np.zeros(len(col), bool))
         for p in paths:
+            p = os.path.normpath(p)
             hit = self.find(p)
             if isinstance(hit, Folder):
-                gone = (hit.bytes, hit.files, dict(hit.cats), hit.copy_bytes, hit.no_copy_bytes, hit.unreadable)
-                self.f_gone |= (self.f_folder >= hit.id) & (self.f_folder <= hit.end)
+                gone = (hit.bytes, hit.files, dict(hit.cats), hit.copy_bytes, hit.no_copy_bytes, hit.unreadable,
+                        hit.linked_bytes, hit.newest_ns)
+                for name, col in (("f_gone", self.f_folder), ("l_gone", self.l_folder), ("c_gone", self.c_folder)):
+                    getattr(self, name)[(col >= hit.id) & (col <= hit.end)] = True
                 for f in self.folders[hit.id:hit.end + 1]:
                     self.by_path.pop(f.path, None)
                 if hit.parent >= 0:
@@ -229,46 +250,74 @@ class SpaceResult:
                     self.roots.remove(hit.id)
                 fid = hit.parent
             elif isinstance(hit, SpaceFile):
-                for i in np.nonzero(self.f_folder == hit.folder)[0]:
-                    if self.f_name[i] == os.path.basename(hit.path):
-                        self.f_gone[i] = True
+                i = self._entry(self.f_folder, self.f_name, p)
+                if i is not None:
+                    self.f_gone[i] = True
+                li = self._entry(self.l_folder, self.l_name, p)
+                if li is not None:
+                    self.l_gone[li] = True
+                ci = self._entry(self.c_folder, self.c_name, p)
+                if ci is not None:
+                    self.c_gone[ci] = True
                 gone = (hit.size, 1, {category(hit.path): hit.size}, hit.size if hit.mark == COPY else 0,
-                        hit.size if hit.mark == NO_COPY else 0, 0)
+                        hit.size if hit.mark == NO_COPY else 0, 0, hit.size if li is not None else 0, hit.mtime_ns)
                 fid = hit.folder
             else:
                 continue
-            size, files, cats, copy, no_copy, unreadable = gone
+            size, files, cats, copy, no_copy, unreadable, linked, newest = gone
             while fid >= 0:
                 f = self.folders[fid]
-                f.bytes -= size
-                f.files -= files
-                f.copy_bytes -= copy
-                f.no_copy_bytes -= no_copy
-                f.unreadable -= unreadable
+                f.bytes = max(0, f.bytes - size)
+                f.files = max(0, f.files - files)
+                f.copy_bytes = max(0, f.copy_bytes - copy)
+                f.no_copy_bytes = max(0, f.no_copy_bytes - no_copy)
+                f.unreadable = max(0, f.unreadable - unreadable)
+                f.linked_bytes = max(0, f.linked_bytes - linked)
+                if newest >= f.newest_ns:
+                    f.newest_stale = True
                 for k, v in cats.items():
-                    f.cats[k] = f.cats.get(k, 0) - v
+                    f.cats[k] = max(0, f.cats.get(k, 0) - v)
                 fid = f.parent
+        if self.copies is not None:
+            self.copies.forget(paths)
 
     def only_copy_bytes(self, paths: list[str]) -> int:
-        """Bytes among these with no copy found: the scan's no-copy files, plus files whose every copy is also
-        going (both copies ticked is no copy left)."""
+        """Bytes among these with no copy found: the scan's no-copy files, plus files whose every remaining copy is
+        also going (both copies ticked is no copy left; a copy trashed earlier is no copy either)."""
         ranges, files = self._ranges(paths)
-
-        def going(p: str) -> bool:
-            p = os.path.normpath(p)
-            if p in files:
-                return True
-            fid = self.by_path.get(os.path.dirname(p))
-            return fid is not None and any(lo <= fid <= hi for lo, hi in ranges)
+        fileset = set(files)
         total = sum(self.folders[lo].no_copy_bytes for lo, _hi in ranges)
         for p in files:
             hit = self.find(p)
             if isinstance(hit, SpaceFile) and hit.mark == NO_COPY:
                 total += hit.size
-        for i in range(len(self.c_size)):
-            p = os.path.join(self.folders[int(self.c_folder[i])].path, self.c_name[i])
-            if going(p) and all(going(t) for t in self.c_twins[i]):
-                total += int(self.c_size[i])
+        if self.copies is None or not len(self.c_size):
+            return total
+        going = _in_ranges(self.c_folder, ranges)
+        for p in files:
+            i = self._entry(self.c_folder, self.c_name, p)
+            if i is not None:
+                going[i] = True
+        if len(self.c_gone) == len(going):
+            going &= ~self.c_gone
+        if not going.any():
+            return total
+        lo = np.array([r[0] for r in ranges], np.int64)
+        hi = np.array([r[1] for r in ranges], np.int64)
+
+        def is_going(p: str) -> bool:
+            if p in fileset:
+                return True
+            fid = self.by_path.get(os.path.dirname(p))
+            if fid is None or not len(lo):
+                return False
+            k = int(np.searchsorted(lo, fid, side="right")) - 1
+            return k >= 0 and fid <= hi[k]
+        sums = np.bincount(self.c_hash[going], weights=self.c_size[going].astype(np.float64))
+        for g in np.nonzero(sums)[0]:
+            alive = self.copies.alive(self.c_hashes[g])
+            if all(is_going(p) for p in alive):
+                total += int(round(sums[g]))
         return total
 
     @staticmethod
@@ -287,6 +336,7 @@ def look_space(roots: list[str], drives: list[Drive], config: Config, *, control
                drive_present: Callable[[Drive], bool] = default_drive_present) -> SpaceResult:
     control = control or ScanControl()
     res = SpaceResult()
+    res.copies = copies
     protected = {os.path.normpath(p) for p in never_offered(list(roots), drives, config)}
     keep_inside = _protected_places(config, {d.uuid: d for d in drives})
     in_project = ProjectCheck([d.mountpoint for d in drives])
@@ -348,7 +398,8 @@ class _Columns:
         self.copies = copies
         self.f = ([], [], [], [], [])      # size, mtime, folder, name, mark
         self.l = ([], [], [], [], [], [])  # dev, ino, nlink, size, folder, name
-        self.c = ([], [], [], [])          # folder, size, name, twins
+        self.c = ([], [], [], [])          # folder, size, name, hash id
+        self.hash_ids: dict[str, int] = {}
 
     def files_len(self) -> int:
         return len(self.f[0])
@@ -376,20 +427,30 @@ class _Columns:
         res.c_folder = np.array(self.c[0], np.int32)
         res.c_size = np.array(self.c[1], np.int64)
         res.c_name = self.c[2]
-        res.c_twins = self.c[3]
+        res.c_hash = np.array(self.c[3], np.int32)
+        res.c_hashes = list(self.hash_ids)
+        res.c_gone = np.zeros(len(self.c[0]), bool)
         res.l_dev = np.array(self.l[0], np.int64)
         res.l_ino = np.array(self.l[1], np.uint64)
         res.l_nlink = np.array(self.l[2], np.int64)
         res.l_size = np.array(self.l[3], np.int64)
         res.l_folder = np.array(self.l[4], np.int32)
         res.l_name = self.l[5]
+        res.l_gone = np.zeros(len(self.l[0]), bool)
+        res.f_gone = np.zeros(len(self.f[0]), bool)
 
 
 def _walk(root, drive, config, protected, keep_inside, in_project, gvfs, control, res, cols, prog, progress,
           drive_present) -> None:
     """Pre-order walk: a folder gets its id when it's entered, so everything below it has the ids id..end."""
     excludes = excludes_for_root(root, list(config.excluded)) + [gvfs]
-    root_dev = _lstat(root).st_dev
+    try:
+        root_dev = _lstat(root).st_dev
+    except OSError as exc:      # gone since the roots were checked: a drive unplugged, or the folder removed
+        if not drive_present(drive):
+            raise _Gone() from exc
+        res.errors.append((os.path.normpath(root), exc.strerror or str(exc)))
+        return
     # ("enter", path, parent id, why_not, files_tickable) or ("leave", folder id)
     stack: list[tuple] = [("enter", os.path.normpath(root), -1, PROTECTED, True)]   # a chosen root: never whole
     while stack:
@@ -467,8 +528,11 @@ def _why_not(name: str, path: str, parent: Folder, protected: set[str], keep_ins
              excludes: list[str]) -> tuple[str, bool]:
     """(why it can't be ticked as a whole or "", whether files inside may be ticked)."""
     path = os.path.normpath(path)
-    if name in REBUILDABLE and not any(_under(path, k) and path != k for k in keep_inside):
-        return "", False            # .cache, node_modules, .venv: the whole folder, never bits of it
+    if name in REBUILDABLE and parent.files_tickable:
+        if any(_under(k, path) for k in protected | keep_inside):
+            return PROTECTED, True  # e.g. ~/.cache holding mediasweep's own cache: open it and tick inside
+        if not any(_under(path, k) and path != k for k in keep_inside):
+            return "", False        # .cache, node_modules, .venv: the whole folder, never bits of it
     if not parent.files_tickable:
         # inside a hidden or excluded folder: the same reason; inside .cache/node_modules/.venv: the whole only
         return (parent.why_not if parent.why_not in (HIDDEN, EXCLUDED) else WHOLE_ONLY), False
@@ -516,7 +580,8 @@ def _add_file(res: SpaceResult, cols: _Columns, folder: Folder, name: str, st: o
             cols.c[0].append(folder.id)
             cols.c[1].append(size)
             cols.c[2].append(name)
-            cols.c[3].append(cols.copies.twins(folder.drive, rel))
+            h = cols.copies.hash_of(folder.drive, rel)
+            cols.c[3].append(cols.hash_ids.setdefault(h, len(cols.hash_ids)))
         elif mark == NO_COPY:
             folder.no_copy_bytes += size
     if size >= MIN_LISTED:
@@ -569,20 +634,30 @@ def _count_links(res: SpaceResult) -> None:
 
 class CopyIndex:
     """Which files the last duplicate scan found a copy of. Says only what it knows: COPY when a copy is still on a
-    connected drive, NO_COPY when the scan covered the file (unchanged since) and found none, else UNKNOWN."""
+    connected drive, NO_COPY when the scan covered the file (unchanged since) and found none, else UNKNOWN.
+    Holders are kept once per hash, so thousands of identical files (desktop.ini, backups of backups) stay cheap."""
 
     def __init__(self, stats: StatsStore, drives: list[Drive]):
         self.stats = stats
         self.drives = {d.uuid: d for d in drives}
-        self._twins: dict[str, dict] = {}
-        self._found: dict[tuple[str, str], list[str]] = {}
+        self._own: dict[str, dict[str, tuple[str, int, int]]] = {}      # drive -> relpath -> (hash, size, mtime)
+        self._holders: dict[str, list[tuple[str, str, int, int]]] = {}
+        self._alive: dict[str, list[str]] = {}       # hash -> paths that still hold it, on connected drives
+        self._offline: set[str] = set()              # hashes also seen on a drive that isn't plugged in
         self._exists: dict[str, tuple[int, int] | None] = {}
+        self._gone: set[str] = set()                 # trashed since the look
 
     @classmethod
     def build(cls, cache: HashCache, stats: StatsStore, drives: list[Drive], roots: list[str]) -> "CopyIndex":
         idx = cls(stats, drives)
-        for uuid in {d.uuid for r in roots if (d := drive_for_path(r, drives)) is not None}:
-            idx._twins[uuid] = cache.twins(uuid)
+        rels: dict[str, list[str]] = {}
+        for r in roots:
+            d = drive_for_path(r, drives)
+            if d is not None:
+                rels.setdefault(d.uuid, []).append(os.path.relpath(os.path.abspath(r), d.mountpoint))
+        for uuid, rs in rels.items():
+            idx._own[uuid] = cache.hashed_under(uuid, rs)
+        idx._holders = cache.holders({h for own in idx._own.values() for h, _s, _m in own.values()})
         return idx
 
     def _now(self, path: str) -> tuple[int, int] | None:
@@ -594,31 +669,58 @@ class CopyIndex:
                 self._exists[path] = None     # gone since the scan: not a copy any more
         return self._exists[path]
 
+    def _is_gone(self, path: str) -> bool:
+        while self._gone:
+            if path in self._gone:
+                return True
+            parent = os.path.dirname(path)
+            if parent == path:
+                return False
+            path = parent
+        return False
+
+    def alive(self, h: str) -> list[str]:
+        """Paths on connected drives that still hold this content (as hashed), trashed ones left out."""
+        if h not in self._alive:
+            paths = []
+            for ou, orel, osize, omtime in self._holders.get(h, []):
+                other = self.drives.get(ou)
+                if other is None:
+                    self._offline.add(h)      # the scan saw it on a drive that isn't plugged in
+                    continue
+                p = os.path.normpath(os.path.join(other.mountpoint, orel))
+                if self._now(p) == (osize, omtime):
+                    paths.append(p)
+            self._alive[h] = paths
+        return [p for p in self._alive[h] if not self._is_gone(p)] if self._gone else self._alive[h]
+
+    def hash_of(self, drive: Drive, relpath: str) -> str | None:
+        own = self._own.get(drive.uuid, {}).get(relpath)
+        return own[0] if own else None
+
     def mark(self, drive: Drive, relpath: str, size: int, mtime_ns: int) -> int:
         st = self.stats.get(drive.uuid)
         if st is None:
             return UNKNOWN
-        maybe_elsewhere = False
-        cached = self._twins.get(drive.uuid, {}).get(relpath)
-        if cached and cached[0] == size and cached[1] == mtime_ns:
-            found = []
-            for ou, orel, osize, omtime in cached[2]:
-                other = self.drives.get(ou)
-                if other is None:
-                    maybe_elsewhere = True     # the scan saw a copy on a drive that isn't plugged in
-                    continue
-                p = os.path.join(other.mountpoint, orel)
-                if self._now(p) == (osize, omtime):
-                    found.append(p)
-            if found:
-                self._found[(drive.uuid, relpath)] = found
+        own = self._own.get(drive.uuid, {}).get(relpath)
+        if own and own[1] == size and own[2] == mtime_ns:
+            alive = self.alive(own[0])
+            me = os.path.normpath(os.path.join(drive.mountpoint, relpath))
+            if len(alive) > 1 or (alive and alive[0] != me):
                 return COPY
-        if maybe_elsewhere or mtime_ns > int(st.scanned_at * 1e9) or not _covered(relpath, st.roots):
+            if own[0] in self._offline:
+                return UNKNOWN
+        if mtime_ns > int(st.scanned_at * 1e9) or not _covered(relpath, st.roots):
             return UNKNOWN
         return NO_COPY
 
     def twins(self, drive: Drive, relpath: str) -> list[str]:
-        return self._found.get((drive.uuid, relpath), [])
+        h = self.hash_of(drive, relpath)
+        me = os.path.normpath(os.path.join(drive.mountpoint, relpath))
+        return [p for p in self.alive(h) if p != me] if h else []
+
+    def forget(self, paths: list[str]) -> None:
+        self._gone.update(os.path.normpath(p) for p in paths)
 
     def scan_words(self, drive: Drive) -> str:
         st = self.stats.get(drive.uuid)
@@ -688,14 +790,17 @@ def build_plan(result: SpaceResult, ticked: list[str]) -> Plan:
             raise ValueError(f"Not part of the look: {p}")
         if isinstance(hit, Folder) and hit.why_not:
             raise ValueError(f"{hit.why_not}: {p}")
-        if isinstance(hit, SpaceFile) and not result.folders[hit.folder].files_tickable:
-            raise ValueError(f"Can't be picked on its own: {p}")
+        if isinstance(hit, SpaceFile) and result.file_why_not(hit):
+            raise ValueError(f"{result.file_why_not(hit)}: {p}")
     ranges, files = result._ranges(ticked)
     moves = []
     for lo, _hi in ranges:
         f = result.folders[lo]
+        # After trashing something inside since the look, its newest change comes from the disk now (the totals
+        # still have to match); otherwise the executor compares with the look itself.
+        newest = folder_summary(f.path)[2] if f.newest_stale else f.newest_ns
         m = make_move(f.path, f.path, [f.drive], action="trash",
-                      info={"folder": (f.files, f.bytes, f.newest_ns), "real": os.path.realpath(f.path),
+                      info={"folder": (f.files, f.bytes, newest), "real": os.path.realpath(f.path),
                             "details": f"Folder · {f.files} files"})
         m.size = f.bytes
         moves.append(m)
@@ -704,6 +809,16 @@ def build_plan(result: SpaceResult, ticked: list[str]) -> Plan:
         moves.append(make_move(hit.path, hit.path, [result.folders[hit.folder].drive], action="trash"))
     n = len(moves)
     return Plan(kind="space", title=f"Move {n} item{'' if n == 1 else 's'} to the Trash", moves=moves)
+
+
+def _in_ranges(ids: np.ndarray, ranges: list[tuple[int, int]]) -> np.ndarray:
+    """Which ids fall in any of these sorted, non-overlapping id ranges."""
+    if not ranges or not len(ids):
+        return np.zeros(len(ids), bool)
+    lo = np.array([r[0] for r in ranges], np.int64)
+    hi = np.array([r[1] for r in ranges], np.int64)
+    k = np.searchsorted(lo, ids, side="right") - 1
+    return (k >= 0) & (ids <= hi[np.maximum(k, 0)])
 
 
 __all__ = ["CATEGORIES", "Folder", "SpaceFile", "SpaceResult", "look_space", "disk_size", "MIN_LISTED",

@@ -67,7 +67,7 @@ class ConfirmSpaceDialog(QDialog):
             lines = [f"<b>{drive.display_name}</b>: {plural(len(ms), 'item')}, {human_size(freed)}"]
             if biggest:
                 lines.append("Biggest inside: " + ", ".join(f"{n} ({human_size(s)})" for s, n in biggest[:5]))
-            free_now, held = drive_space(drive)
+            free_now, held = result.space.get(drive.uuid, (drive.free_bytes(), 0))
             lines.append(free_words(drive, freed, held, free_now) + ".")
             lay.addWidget(widgets.label("<br>".join(lines), "", wrap=True))
         only = result.only_copy_bytes(paths)

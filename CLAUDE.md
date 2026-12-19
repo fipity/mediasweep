@@ -92,7 +92,8 @@ src/mediasweep/
                          columns; why_not: PROTECTED/HIDDEN/EXCLUDED/MOUNTED/UNREADABLE/WHOLE_ONLY, .cache/node_modules/
                          .venv tickable whole; phones and gvfs never walked; unplugged -> stale, its rows dropped).
                          freed_bytes (hard link only when every link goes), only_copy_bytes, forget (after trashing).
-                         CopyIndex (HashCache.twins + drive-stats scanned_with: COPY / NO_COPY / UNKNOWN, scan_words).
+                         CopyIndex (HashCache.hashed_under + holders, one list per hash; drive-stats scanned_with: COPY /
+                         NO_COPY / UNKNOWN, scan_words). Hidden files and ~/.cache holding our own cache not tickable.
                          folder_summary + build_plan -> trash rows; folder rows info["folder"] (files, bytes, newest)
                          + info["real"]: executor _folder_precheck re-walks (FOLDER_CHANGED), Trasher.trash(folder=True)
     phones.py            Android/MTP (and PTP camera) phones via gvfs folders (/run/user/<uid>/gvfs/mtp:host=...,
@@ -459,4 +460,4 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - **0.7.0 released**: Empty folders.
 - **Space**: its own page (Ctrl+7; History Ctrl+8, Settings Ctrl+9) and a Home drive-card button. A block map and the
   biggest folders / files of a drive; tick whole folders or single files for the Trash (one rename per folder,
-  re-checked just before), marks files the last duplicate scan found a copy of. 407 tests + 6 fs.
+  re-checked just before), marks files the last duplicate scan found a copy of. 416 tests + 6 fs.

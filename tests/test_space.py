@@ -2,6 +2,7 @@
 
 import os
 
+import numpy as np
 import pytest
 from conftest import make_drive, present, write
 
@@ -215,3 +216,82 @@ def test_forget_after_trashing(disk):
     assert near(top.bytes, before - 7 * MiB) and top.files == 1
     assert top.cats.get("Videos", 0) == 0
     assert [os.path.basename(f.path) for f in res.biggest_files(top.id)] == ["x"]
+
+
+def test_second_drive_gone_before_its_turn(tmp_path, monkeypatch):
+    a_root, b_root = tmp_path / "a", tmp_path / "b"
+    a, b = make_drive(a_root, "A-1", label="A"), make_drive(b_root, "B-1", label="B")
+    blob(a_root / "x" / "f", MiB)
+    blob(b_root / "y" / "g", MiB)
+    real = space._lstat
+
+    def lstat(p):
+        if str(p).startswith(str(b_root)):
+            raise FileNotFoundError(2, "No such file or directory")
+        return real(p)
+    with monkeypatch.context() as m:
+        m.setattr(space, "_lstat", lstat)
+        res = space.look_space([str(a_root), str(b_root)], [a, b], Config(),
+                               drive_present=lambda d: d.uuid == "A-1")
+        assert res.stale_drives == {"B-1"} and res.find(str(a_root / "x")) is not None
+        res = space.look_space([str(a_root), str(b_root)], [a, b], Config(), drive_present=present)
+    assert res.stale_drives == set() and res.find(str(a_root / "x")) is not None
+    assert [p for p, _ in res.errors] == [str(b_root)]
+
+
+def test_forget_keeps_the_folder_recheck_right(disk, tmp_path):
+    root, d = disk
+    blob(root / "P" / "old", MiB)
+    os.utime(root / "P" / "old", (1_000_000, 1_000_000))
+    blob(root / "P" / "new" / "f", 2 * MiB)
+    res = look(root, d)
+    os.rename(root / "P" / "new", tmp_path / "trashed")         # what the Trash did
+    res.forget([str(root / "P" / "new")])
+    p = res.find(str(root / "P"))
+    plan = space.build_plan(res, [p.path])
+    assert tuple(plan.moves[0].info["folder"]) == space.folder_summary(p.path)[:3]
+
+
+def test_hidden_files_not_tickable(disk):
+    root, d = disk
+    blob(root / "Docs" / ".swap", 2 * MiB)
+    blob(root / "Docs" / "seen.iso", 2 * MiB)
+    res = look(root, d)
+    assert res.file_why_not(res.find(str(root / "Docs" / ".swap"))) == space.HIDDEN
+    assert res.file_why_not(res.find(str(root / "Docs" / "seen.iso"))) == ""
+    with pytest.raises(ValueError):
+        space.build_plan(res, [str(root / "Docs" / ".swap")])
+
+
+def test_rebuildable_holding_our_own_cache_or_in_a_trash_not_tickable(disk, monkeypatch):
+    root, d = disk
+    monkeypatch.setenv("MEDIASWEEP_CACHE_DIR", str(root / "home" / ".cache" / "mediasweep"))
+    blob(root / "home" / ".cache" / "mediasweep" / "cache.db", MiB)
+    blob(root / "home" / ".cache" / "thumbnails" / "t", MiB)
+    blob(root / ".Trash-1000" / "files" / "proj" / "node_modules" / "m", MiB)
+    res = look(root, d)
+    assert by_name(res, root, "home/.cache").why_not == space.PROTECTED
+    assert by_name(res, root, "home/.cache/thumbnails").why_not == ""
+    assert by_name(res, root, ".Trash-1000/files/proj/node_modules").why_not != ""
+
+
+def test_freed_bytes_fast_with_many_hard_links(disk):
+    import time
+    root, d = disk
+    blob(root / "snap1" / "f", MiB)
+    (root / "snap2").mkdir()
+    os.link(root / "snap1" / "f", root / "snap2" / "f")
+    res = look(root, d)
+    n = 2_000_000                                                # a big snapshot drive
+    k = len(res.l_size)
+    res.l_dev = np.resize(res.l_dev, n)
+    res.l_ino = np.arange(n, dtype=np.uint64)
+    res.l_nlink = np.full(n, 2, np.int64)
+    res.l_size = np.full(n, 4096, np.int64)
+    res.l_folder = np.resize(res.l_folder, n)
+    res.l_name = res.l_name + ["x"] * (n - k)
+    res.l_gone = np.zeros(n, bool)
+    s1 = by_name(res, root, "snap1")
+    t = time.perf_counter()
+    res.freed_bytes([s1.path, str(root / "snap2" / "f") if res.find(str(root / "snap2" / "f")) else s1.path])
+    assert time.perf_counter() - t < 0.5

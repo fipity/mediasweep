@@ -200,3 +200,36 @@ def test_failure_shows_error_dialog(win, qtbot, monkeypatch):
         qtbot.waitUntil(lambda: bool(shown), timeout=10000)
     assert shown == ["looking at what takes space"]
     assert win.space_wizard.step == CHOOSE
+
+
+def test_trash_never_measured_on_the_ui_thread(win, qtbot, monkeypatch):
+    import threading
+    make_tree(win.root)
+    calls = []
+    real = space_dialog.trash_size
+    with monkeypatch.context() as m:
+        m.setattr(space_dialog, "trash_size",
+                  lambda d: calls.append(threading.current_thread() is threading.main_thread()) or real(d))
+        view = look(win, qtbot)
+        view.set_ticked(str(win.root / "Old"), True)
+        m.setattr(space_dialog.ConfirmSpaceDialog, "exec", lambda dlg: QDialog.Rejected)
+        view.apply()
+    assert calls and not any(calls)
+    assert "free once the Trash is emptied" in view.footer.text()
+
+
+def test_folders_tab_lists_files_and_smaller(win, qtbot):
+    make_tree(win.root)
+    blob(win.root / "big.iso", 2 * MiB)
+    for i in range(3):
+        blob(win.root / f"note{i}.txt", 100)
+    view = look(win, qtbot)
+    fl = view.folders_list.model()
+    names = [fl.index(r, 0).data() for r in range(fl.rowCount())]
+    assert "big.iso" in names and "3 smaller files" in names
+    small = names.index("3 smaller files")
+    assert not (fl.flags(fl.index(small, 0)) & Qt.ItemIsUserCheckable)
+    assert "3 smaller files" in [b.label for b in view.map.blocks]
+    r = names.index("big.iso")
+    fl.setData(fl.index(r, 0), Qt.Checked, Qt.CheckStateRole)
+    assert view.ticked() == [str(win.root / "big.iso")]

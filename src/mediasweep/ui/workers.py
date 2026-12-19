@@ -373,7 +373,9 @@ class SpaceJob(QRunnable):
             copies = space.CopyIndex.build(cache, StatsStore(), self.drives, self.roots)
             res = space.look_space(self.roots, self.drives, self.config, control=self.control, copies=copies,
                                    progress=lambda p: self.signals.progress.emit(p.phase, p.done, 0, p.current))
-            res.copies = copies
+            from .space_dialog import drive_space
+            looked = {res.folders[r].drive.uuid: res.folders[r].drive for r in res.roots}
+            res.space = {u: drive_space(d) for u, d in looked.items()}   # walks each Trash: not on the UI thread
             self.signals.finished.emit(res)
         except Cancelled:
             self.signals.cancelled.emit()

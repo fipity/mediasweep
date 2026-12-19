@@ -113,17 +113,33 @@ class HashCache:
         )
         self._maybe_commit()
 
-    def twins(self, drive_uuid: str) -> dict[str, tuple[int, int, list[tuple[str, str, int, int]]]]:
-        """Files on this drive whose full hash matches another cached file: relpath -> (size, mtime_ns as cached,
-        [(other drive uuid, other relpath, its size, its mtime_ns)]). The caller checks they still match the disk."""
-        out: dict[str, tuple[int, int, list[tuple[str, str, int, int]]]] = {}
-        cur = self.conn.execute(
-            """SELECT a.relpath, a.size, a.mtime_ns, b.drive_uuid, b.relpath, b.size, b.mtime_ns
-               FROM files a JOIN files b ON b.full_hash = a.full_hash
-                AND NOT (b.drive_uuid = a.drive_uuid AND b.relpath = a.relpath)
-               WHERE a.drive_uuid = ? AND a.full_hash IS NOT NULL""", (drive_uuid,))
-        for rel, size, mtime, ou, orel, osize, omtime in cur:
-            out.setdefault(rel, (size, mtime, []))[2].append((ou, orel, osize, omtime))
+    def hashed_under(self, drive_uuid: str, rels: list[str]) -> dict[str, tuple[str, int, int]]:
+        """Fully hashed files on this drive at or under these relative folders ("." = all of it):
+        relpath -> (full hash, size, mtime_ns as hashed)."""
+        out: dict[str, tuple[str, int, int]] = {}
+        base = "SELECT relpath, full_hash, size, mtime_ns FROM files WHERE drive_uuid = ? AND full_hash IS NOT NULL"
+        for rel in dict.fromkeys(rels):
+            if rel in (".", ""):
+                cur = self.conn.execute(base, (drive_uuid,))
+            else:
+                cur = self.conn.execute(base + " AND (relpath = ? OR substr(relpath, 1, ?) = ?)",
+                                        (drive_uuid, rel, len(rel) + 1, rel + "/"))
+            for r, h, size, mtime in cur:
+                out[r] = (h, size, mtime)
+        return out
+
+    def holders(self, hashes) -> dict[str, list[tuple[str, str, int, int]]]:
+        """Every cached file with one of these full hashes: hash -> [(drive uuid, relpath, size, mtime_ns)].
+        One list per hash, so a hash shared by thousands of files costs thousands of rows, not millions."""
+        out: dict[str, list[tuple[str, str, int, int]]] = {}
+        hs = list(hashes)
+        for i in range(0, len(hs), 500):
+            chunk = hs[i:i + 500]
+            cur = self.conn.execute(
+                f"SELECT full_hash, drive_uuid, relpath, size, mtime_ns FROM files WHERE full_hash IN "
+                f"({','.join('?' * len(chunk))})", chunk)
+            for h, u, r, size, mtime in cur:
+                out.setdefault(h, []).append((u, r, size, mtime))
         return out
 
     # Photo fingerprints (similar photos) ------------------------------------------

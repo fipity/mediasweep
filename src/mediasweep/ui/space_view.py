@@ -20,9 +20,9 @@ from ..core.drives import drive_for_path
 from ..core.plan import validate
 from ..core.scanner import ScanControl
 from ..core.scanstats import category
-from . import errors, theme, widgets
+from . import errors, icons, theme, widgets
 from .fmt import human_size, human_time
-from .space_dialog import ConfirmSpaceDialog, drive_space, plural
+from .space_dialog import ConfirmSpaceDialog, plural
 from .treemap import MapItem, TreeMap, dominant_kind
 from .workers import ApplyJob, SpaceJob
 
@@ -111,37 +111,63 @@ class _Model(QAbstractTableModel):
         return self.view.set_ticked(self._path(self.rows[index.row()]), on)
 
 
+class Smaller:
+    """The folders tab's last row: files under 1 MiB straight inside the open folder, not listed one by one."""
+
+    def __init__(self, files: int, size: int):
+        self.files, self.bytes = files, size
+        self.name = f"{files:,} smaller file{'' if files == 1 else 's'}"
+
+
+TOO_SMALL = "Files under 1 MB are counted here, not listed one by one"
+
+
 class FolderModel(_Model):
-    HEAD = ("Folder", "Size", "Files", "Notes")
+    """The open folder's subfolders, its files of 1 MB or more, and one row for the smaller files."""
 
-    def _size(self, f) -> int:
-        return f.bytes
+    HEAD = ("Name", "Size", "Files", "Notes")
 
-    def _path(self, f) -> str:
-        return f.path
+    def _size(self, r) -> int:
+        return r.size if isinstance(r, space.SpaceFile) else r.bytes
 
-    def _why_not(self, f) -> str:
-        return f.why_not
+    def _path(self, r) -> str:
+        return "" if isinstance(r, Smaller) else r.path
+
+    def _why_not(self, r) -> str:
+        if isinstance(r, Smaller):
+            return TOO_SMALL
+        if isinstance(r, space.SpaceFile):
+            return self.view.result.file_why_not(r)
+        return r.why_not
+
+    def flags(self, index):
+        if isinstance(self.rows[index.row()], Smaller):
+            return Qt.ItemIsEnabled
+        return super().flags(index)
 
     def data(self, index, role=Qt.DisplayRole):
-        f, col = self.rows[index.row()], index.column()
+        r, col = self.rows[index.row()], index.column()
+        is_file, small = isinstance(r, space.SpaceFile), isinstance(r, Smaller)
         if role == Qt.DisplayRole:
             if col == 0:
-                return f.name
+                return os.path.basename(r.path) if is_file else r.name
             if col == 1:
-                return human_size(f.bytes)
+                return human_size(self._size(r))
             if col == 2:
-                return f"{f.files:,}"
+                return "" if is_file else f"{r.files:,}"
             if col == 3:
-                return self.view.folder_notes(f)
-        elif role == Qt.CheckStateRole and col == 0:
-            return self._check(f)
+                return "" if small else self.view.file_notes(r) if is_file else self.view.folder_notes(r)
+        elif role == Qt.CheckStateRole and col == 0 and not small:
+            return self._check(r)
+        elif role == Qt.DecorationRole and col == 0:
+            return icons.icon("file" if is_file or small else "folder", "muted")
         elif role == Qt.ToolTipRole:
             if col == 0:
-                return f.why_not or (COVERED if self.view.covered(f.path) else f.path)
-            if col == 3:
-                return self.view.copy_tip(f.drive)
-        elif role == Qt.ForegroundRole and col == 3 and f.unreadable:
+                return self._why_not(r) or (COVERED if self.view.covered(r.path) else r.path)
+            if col == 3 and not small:
+                drive = self.view.result.folders[r.folder].drive if is_file else r.drive
+                return self.view.copy_tip(drive)
+        elif role == Qt.ForegroundRole and col == 3 and not is_file and not small and r.unreadable:
             return theme.colour("review")
         elif role == Qt.TextAlignmentRole and col in (1, 2):
             return int(Qt.AlignRight | Qt.AlignVCenter)
@@ -158,8 +184,7 @@ class FileModel(_Model):
         return f.path
 
     def _why_not(self, f) -> str:
-        return "" if self.view.result.folders[f.folder].files_tickable else \
-            (self.view.result.folders[f.folder].why_not or space.WHOLE_ONLY)
+        return self.view.result.file_why_not(f)
 
     def data(self, index, role=Qt.DisplayRole):
         f, col = self.rows[index.row()], index.column()
@@ -217,7 +242,6 @@ class SpaceView(QWidget):
         self.last_report = None
         self.last_message = ""
         self._ticks: dict[str, bool] = {}   # ticked paths, in the order they were ticked
-        self._held: dict[str, tuple[int | None, int]] = {}   # per drive: free now, already in its Trash
         self._token = 0
         # Choose step
         self.options = QWidget()
@@ -313,7 +337,6 @@ class SpaceView(QWidget):
             self.said.emit(unplugged)
         self.result = res
         self._ticks = {}
-        self._held = {}
         self.current = res.roots[0] if len(res.roots) == 1 else None
         self.tabs.set("folders")
         self._show()
@@ -344,7 +367,7 @@ class SpaceView(QWidget):
             self.open_folder(fid)
 
     def _list_open(self, index) -> None:
-        if index.isValid():
+        if index.isValid() and isinstance(self.folder_model.rows[index.row()], space.Folder):
             self.open_folder(self.folder_model.rows[index.row()].id)
 
     def go_up(self) -> None:
@@ -381,14 +404,19 @@ class SpaceView(QWidget):
             folders = res.children(self.current)
             files = res.biggest_files(self.current)
             here = res.files_in(self.current)
+        cur = res.folders[self.current] if self.current is not None else None
+        small = Smaller(cur.small_files, cur.small_bytes) if cur is not None and cur.small_files else None
         self.path_bar.setText(self._crumbs())
         self.up_btn.setEnabled(self.current is not None and (res.folders[self.current].parent >= 0
                                                              or len(res.roots) > 1))
         items = [MapItem(f.path, f.name, f.bytes, dominant_kind(f.cats), f.path in self._ticks) for f in folders]
         items += [MapItem(f.path, os.path.basename(f.path), f.size, category(f.path), f.path in self._ticks,
                           can_open=False) for f in here]
+        if small is not None:
+            items.append(MapItem("", small.name, small.bytes, "smaller", can_open=False))
         self.map.set_items(items)
-        self.folder_model.set_rows(folders)
+        rows = sorted([*folders, *here], key=lambda r: -(r.size if isinstance(r, space.SpaceFile) else r.bytes))
+        self.folder_model.set_rows(rows + ([small] if small is not None else []))
         self.file_model.set_rows(files)
         drives = {res.folders[r].drive.uuid: res.folders[r].drive for r in res.roots}
         words = [res.copies.scan_words(d) for d in drives.values()] if res.copies else []
@@ -415,7 +443,7 @@ class SpaceView(QWidget):
                 return False
             if isinstance(hit, space.Folder) and hit.why_not:
                 return False
-            if isinstance(hit, space.SpaceFile) and not self.result.folders[hit.folder].files_tickable:
+            if isinstance(hit, space.SpaceFile) and self.result.file_why_not(hit):
                 return False
             self._ticks[path] = True
             for t in [t for t in self._ticks if t.startswith(path.rstrip("/") + "/")]:
@@ -435,9 +463,8 @@ class SpaceView(QWidget):
         return list(self._ticks)
 
     def _space_of(self, drive) -> tuple[int | None, int]:
-        if drive.uuid not in self._held:
-            self._held[drive.uuid] = drive_space(drive)
-        return self._held[drive.uuid]
+        """Free now and what's already in that drive's Trash, measured by the look's worker (never here)."""
+        return self.result.space.get(drive.uuid, (None, 0))
 
     def _footer(self) -> None:
         paths = self.ticked()
@@ -522,10 +549,15 @@ class SpaceView(QWidget):
         if report.failed:
             msg += f" {len(report.failed):,} left alone: " + "; ".join(
                 f"{os.path.basename(p)}: {why}" for p, why in report.failed[:5])
+        for uuid, (free_now, held) in list(self.result.space.items()):
+            drive = next((self.result.folders[r].drive for r in self.result.roots
+                          if self.result.folders[r].drive.uuid == uuid), None)
+            went = sum(self._sizes.get(p, 0) for p in report.trashed
+                       if drive is not None and p.startswith(drive.mountpoint.rstrip("/") + "/"))
+            self.result.space[uuid] = (drive.free_bytes() if drive else free_now, held + went)
         self.result.forget(report.trashed)
         for p in report.trashed:
             self._ticks.pop(os.path.normpath(p), None)
-        self._held = {}
         self.last_report, self.last_message = report, msg
         self.applied.emit()
         self.stage.emit("done")
