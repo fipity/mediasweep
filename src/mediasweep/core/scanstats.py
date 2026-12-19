@@ -45,6 +45,7 @@ class DriveStats:
     categories: dict[str, int] = field(default_factory=dict)
     wasted: int = 0                 # bytes taken by extra copies of exact duplicates
     roots: list[str] = field(default_factory=list)  # scanned folders, relative to the drive ("." = all of it)
+    scanned_with: list[str] = field(default_factory=list)  # UUIDs of every drive in that scan ([] = older file)
 
     @property
     def whole_drive(self) -> bool:
@@ -81,7 +82,9 @@ def summarise(entries, groups, roots: list[str], drives: list[Drive], now: float
             st = out.get(f.entry.drive_uuid)
             if st is not None:
                 st.wasted += g.size
+    together = sorted(out)
     for st in out.values():
+        st.scanned_with = list(together)
         if st.uuid in by_uuid:
             st.label = by_uuid[st.uuid].display_name
     return out

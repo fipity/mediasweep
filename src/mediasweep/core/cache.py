@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS files (
     full_hash  TEXT,
     PRIMARY KEY (drive_uuid, relpath)
 );
+CREATE INDEX IF NOT EXISTS files_full ON files(full_hash);
 CREATE TABLE IF NOT EXISTS phash (
     drive_uuid TEXT NOT NULL,
     relpath    TEXT NOT NULL,
@@ -111,6 +112,19 @@ class HashCache:
             (drive_uuid, relpath, size, mtime_ns, quick_hash, full_hash),
         )
         self._maybe_commit()
+
+    def twins(self, drive_uuid: str) -> dict[str, tuple[int, int, list[tuple[str, str, int, int]]]]:
+        """Files on this drive whose full hash matches another cached file: relpath -> (size, mtime_ns as cached,
+        [(other drive uuid, other relpath, its size, its mtime_ns)]). The caller checks they still match the disk."""
+        out: dict[str, tuple[int, int, list[tuple[str, str, int, int]]]] = {}
+        cur = self.conn.execute(
+            """SELECT a.relpath, a.size, a.mtime_ns, b.drive_uuid, b.relpath, b.size, b.mtime_ns
+               FROM files a JOIN files b ON b.full_hash = a.full_hash
+                AND NOT (b.drive_uuid = a.drive_uuid AND b.relpath = a.relpath)
+               WHERE a.drive_uuid = ? AND a.full_hash IS NOT NULL""", (drive_uuid,))
+        for rel, size, mtime, ou, orel, osize, omtime in cur:
+            out.setdefault(rel, (size, mtime, []))[2].append((ou, orel, osize, omtime))
+        return out
 
     # Photo fingerprints (similar photos) ------------------------------------------
 

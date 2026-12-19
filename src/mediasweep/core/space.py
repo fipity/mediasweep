@@ -11,12 +11,14 @@ from __future__ import annotations
 
 import os
 import stat
+import time
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import numpy as np
 
+from .cache import HashCache
 from .config import Config
 from .drives import Drive, drive_for_path
 from .emptydirs import never_offered
@@ -24,7 +26,7 @@ from .phones import PHONE_FSTYPES, gvfs_dir
 from .photos.sorter import ProjectCheck
 from .scanner import (ALWAYS_SKIP_DIRS, Progress, ScanControl, default_drive_present, excludes_for_root,
                       is_excluded, normalise_roots)
-from .scanstats import CATEGORIES, category
+from .scanstats import CATEGORIES, StatsStore, category
 
 MIN_LISTED = 1 << 20
 REBUILDABLE = {".cache", "node_modules", ".venv"}
@@ -35,6 +37,7 @@ MOUNTED = "Another drive is mounted inside"
 UNREADABLE = "Couldn't be read"
 WHOLE_ONLY = "Part of a folder programs rebuild: tick that whole folder instead"
 PROGRESS_EVERY = 256
+COPY, NO_COPY, UNKNOWN = 1, 2, 0
 
 # Indirection so tests can fake a drive vanishing or another filesystem mounted inside without patching os itself.
 _scandir = os.scandir
@@ -63,6 +66,8 @@ class Folder:
     unreadable: int = 0           # unreadable folders at or below this one
     files_tickable: bool = True   # False inside hidden, excluded and rebuildable folders
     linked_bytes: int = 0         # bytes of hard-linked inodes counted in .bytes (each once)
+    copy_bytes: int = 0           # files with a copy found elsewhere (duplicate scan)
+    no_copy_bytes: int = 0        # files the duplicate scan found no copy of
     children: list[int] = field(default_factory=list)
 
     @property
@@ -76,6 +81,7 @@ class SpaceFile:
     size: int
     mtime_ns: int
     folder: int
+    mark: int = UNKNOWN
 
 
 class _Gone(Exception):
@@ -95,6 +101,12 @@ class SpaceResult:
         self.f_mtime = np.zeros(0, np.int64)
         self.f_folder = np.zeros(0, np.int32)
         self.f_name: list[str] = []
+        self.f_mark = np.zeros(0, np.int8)
+        # files with a copy elsewhere (any size): folder, size, name, the copies' paths
+        self.c_folder = np.zeros(0, np.int32)
+        self.c_size = np.zeros(0, np.int64)
+        self.c_name: list[str] = []
+        self.c_twins: list[list[str]] = []
         # every hard-linked file (any size): device, inode, link count, size, folder
         self.l_dev = np.zeros(0, np.int64)
         self.l_ino = np.zeros(0, np.uint64)
@@ -114,7 +126,8 @@ class SpaceResult:
         if n is not None:
             order = order[:n]
         return [SpaceFile(os.path.join(self.folders[int(self.f_folder[i])].path, self.f_name[i]),
-                          int(self.f_size[i]), int(self.f_mtime[i]), int(self.f_folder[i])) for i in order]
+                          int(self.f_size[i]), int(self.f_mtime[i]), int(self.f_folder[i]), int(self.f_mark[i]))
+                for i in order]
 
     def files_in(self, fid: int) -> list[SpaceFile]:
         return self._files(self.f_folder == fid)
@@ -136,7 +149,7 @@ class SpaceResult:
         name = os.path.basename(path)
         for i in np.nonzero(self.f_folder == parent)[0]:
             if self.f_name[i] == name:
-                return SpaceFile(path, int(self.f_size[i]), int(self.f_mtime[i]), parent)
+                return SpaceFile(path, int(self.f_size[i]), int(self.f_mtime[i]), parent, int(self.f_mark[i]))
         return None
 
     def _ranges(self, paths: list[str]) -> tuple[list[tuple[int, int]], list[str]]:
@@ -193,6 +206,28 @@ class SpaceResult:
             total += sum(s for key, (s, nlink) in size.items() if gone[key] >= nlink)
         return total
 
+    def only_copy_bytes(self, paths: list[str]) -> int:
+        """Bytes among these with no copy found: the scan's no-copy files, plus files whose every copy is also
+        going (both copies ticked is no copy left)."""
+        ranges, files = self._ranges(paths)
+
+        def going(p: str) -> bool:
+            p = os.path.normpath(p)
+            if p in files:
+                return True
+            fid = self.by_path.get(os.path.dirname(p))
+            return fid is not None and any(lo <= fid <= hi for lo, hi in ranges)
+        total = sum(self.folders[lo].no_copy_bytes for lo, _hi in ranges)
+        for p in files:
+            hit = self.find(p)
+            if isinstance(hit, SpaceFile) and hit.mark == NO_COPY:
+                total += hit.size
+        for i in range(len(self.c_size)):
+            p = os.path.join(self.folders[int(self.c_folder[i])].path, self.c_name[i])
+            if going(p) and all(going(t) for t in self.c_twins[i]):
+                total += int(self.c_size[i])
+        return total
+
     @staticmethod
     def _small_file_size(path: str) -> int:
         try:
@@ -205,7 +240,7 @@ class SpaceResult:
 # ---------------------------------------------------------------------------------------------------------------
 
 def look_space(roots: list[str], drives: list[Drive], config: Config, *, control: ScanControl | None = None,
-               progress: Callable[[Progress], None] | None = None,
+               progress: Callable[[Progress], None] | None = None, copies: "CopyIndex | None" = None,
                drive_present: Callable[[Drive], bool] = default_drive_present) -> SpaceResult:
     control = control or ScanControl()
     res = SpaceResult()
@@ -214,7 +249,7 @@ def look_space(roots: list[str], drives: list[Drive], config: Config, *, control
     in_project = ProjectCheck([d.mountpoint for d in drives])
     gvfs = os.path.normpath(gvfs_dir())
     prog = Progress(phase="Looking at sizes")
-    cols = _Columns()
+    cols = _Columns(copies)
 
     walk = []
     for root in normalise_roots(roots):
@@ -228,18 +263,18 @@ def look_space(roots: list[str], drives: list[Drive], config: Config, *, control
     for uuid, root, drive in walk:
         if uuid in res.stale_drives:
             continue
-        drive_start.setdefault(uuid, (len(res.folders), cols.files_len(), cols.links_len()))
+        drive_start.setdefault(uuid, (len(res.folders), cols.files_len(), cols.links_len(), cols.copies_len()))
         try:
             _walk(root, drive, config, protected, keep_inside, in_project, gvfs, control, res, cols, prog, progress,
                   drive_present)
         except _Gone:
             res.stale_drives.add(uuid)
-            f0, n0, l0 = drive_start[uuid]
+            f0, n0, l0, c0 = drive_start[uuid]
             for f in res.folders[f0:]:
                 res.by_path.pop(f.path, None)
             del res.folders[f0:]
             res.roots = [r for r in res.roots if r < f0]
-            cols.truncate(n0, l0)
+            cols.truncate(n0, l0, c0)
     cols.finish(res)
     _count_links(res)
     return res
@@ -266,9 +301,11 @@ def _under(path: str, folder: str) -> bool:
 class _Columns:
     """Growable columns for listed files and hard links, turned into numpy arrays at the end."""
 
-    def __init__(self) -> None:
-        self.f = ([], [], [], [])          # size, mtime, folder, name
+    def __init__(self, copies: "CopyIndex | None" = None) -> None:
+        self.copies = copies
+        self.f = ([], [], [], [], [])      # size, mtime, folder, name, mark
         self.l = ([], [], [], [], [], [])  # dev, ino, nlink, size, folder, name
+        self.c = ([], [], [], [])          # folder, size, name, twins
 
     def files_len(self) -> int:
         return len(self.f[0])
@@ -276,17 +313,27 @@ class _Columns:
     def links_len(self) -> int:
         return len(self.l[0])
 
-    def truncate(self, n: int, l: int) -> None:
+    def copies_len(self) -> int:
+        return len(self.c[0])
+
+    def truncate(self, n: int, l: int, c: int = 0) -> None:
         for col in self.f:
             del col[n:]
         for col in self.l:
             del col[l:]
+        for col in self.c:
+            del col[c:]
 
     def finish(self, res: SpaceResult) -> None:
         res.f_size = np.array(self.f[0], np.int64)
         res.f_mtime = np.array(self.f[1], np.int64)
         res.f_folder = np.array(self.f[2], np.int32)
         res.f_name = self.f[3]
+        res.f_mark = np.array(self.f[4], np.int8)
+        res.c_folder = np.array(self.c[0], np.int32)
+        res.c_size = np.array(self.c[1], np.int64)
+        res.c_name = self.c[2]
+        res.c_twins = self.c[3]
         res.l_dev = np.array(self.l[0], np.int64)
         res.l_ino = np.array(self.l[1], np.uint64)
         res.l_nlink = np.array(self.l[2], np.int64)
@@ -417,11 +464,24 @@ def _add_file(res: SpaceResult, cols: _Columns, folder: Folder, name: str, st: o
         folder.bytes += size
         cat = category(name)
         folder.cats[cat] = folder.cats.get(cat, 0) + size
+    mark = UNKNOWN
+    if cols.copies is not None and folder.files_tickable and st.st_nlink <= 1:
+        rel = os.path.relpath(os.path.join(folder.path, name), folder.drive.mountpoint)
+        mark = cols.copies.mark(folder.drive, rel, st.st_size, st.st_mtime_ns)
+        if mark == COPY:
+            folder.copy_bytes += size
+            cols.c[0].append(folder.id)
+            cols.c[1].append(size)
+            cols.c[2].append(name)
+            cols.c[3].append(cols.copies.twins(folder.drive, rel))
+        elif mark == NO_COPY:
+            folder.no_copy_bytes += size
     if size >= MIN_LISTED:
         cols.f[0].append(size)
         cols.f[1].append(st.st_mtime_ns)
         cols.f[2].append(folder.id)
         cols.f[3].append(name)
+        cols.f[4].append(mark)
     else:
         folder.small_files += 1
         if st.st_nlink <= 1:
@@ -432,6 +492,8 @@ def _add_up(parent: Folder, child: Folder) -> None:
     parent.bytes += child.bytes
     parent.files += child.files
     parent.unreadable += child.unreadable
+    parent.copy_bytes += child.copy_bytes
+    parent.no_copy_bytes += child.no_copy_bytes
     parent.newest_ns = max(parent.newest_ns, child.newest_ns)
     for k, v in child.cats.items():
         parent.cats[k] = parent.cats.get(k, 0) + v
@@ -458,6 +520,78 @@ def _count_links(res: SpaceResult) -> None:
                 f.linked_bytes += size
                 f.cats[cat] = f.cats.get(cat, 0) + size
                 fid = f.parent
+
+
+# ---------------------------------------------------------------------------------------------------------------
+
+class CopyIndex:
+    """Which files the last duplicate scan found a copy of. Says only what it knows: COPY when a copy is still on a
+    connected drive, NO_COPY when the scan covered the file (unchanged since) and found none, else UNKNOWN."""
+
+    def __init__(self, stats: StatsStore, drives: list[Drive]):
+        self.stats = stats
+        self.drives = {d.uuid: d for d in drives}
+        self._twins: dict[str, dict] = {}
+        self._found: dict[tuple[str, str], list[str]] = {}
+        self._exists: dict[str, tuple[int, int] | None] = {}
+
+    @classmethod
+    def build(cls, cache: HashCache, stats: StatsStore, drives: list[Drive], roots: list[str]) -> "CopyIndex":
+        idx = cls(stats, drives)
+        for uuid in {d.uuid for r in roots if (d := drive_for_path(r, drives)) is not None}:
+            idx._twins[uuid] = cache.twins(uuid)
+        return idx
+
+    def _now(self, path: str) -> tuple[int, int] | None:
+        if path not in self._exists:
+            try:
+                st = os.lstat(path)
+                self._exists[path] = (st.st_size, st.st_mtime_ns) if stat.S_ISREG(st.st_mode) else None
+            except OSError:
+                self._exists[path] = None     # gone since the scan: not a copy any more
+        return self._exists[path]
+
+    def mark(self, drive: Drive, relpath: str, size: int, mtime_ns: int) -> int:
+        st = self.stats.get(drive.uuid)
+        if st is None:
+            return UNKNOWN
+        maybe_elsewhere = False
+        cached = self._twins.get(drive.uuid, {}).get(relpath)
+        if cached and cached[0] == size and cached[1] == mtime_ns:
+            found = []
+            for ou, orel, osize, omtime in cached[2]:
+                other = self.drives.get(ou)
+                if other is None:
+                    maybe_elsewhere = True     # the scan saw a copy on a drive that isn't plugged in
+                    continue
+                p = os.path.join(other.mountpoint, orel)
+                if self._now(p) == (osize, omtime):
+                    found.append(p)
+            if found:
+                self._found[(drive.uuid, relpath)] = found
+                return COPY
+        if maybe_elsewhere or mtime_ns > int(st.scanned_at * 1e9) or not _covered(relpath, st.roots):
+            return UNKNOWN
+        return NO_COPY
+
+    def twins(self, drive: Drive, relpath: str) -> list[str]:
+        return self._found.get((drive.uuid, relpath), [])
+
+    def scan_words(self, drive: Drive) -> str:
+        st = self.stats.get(drive.uuid)
+        if st is None:
+            return ""
+        names = []
+        for u in st.scanned_with or [drive.uuid]:
+            other = self.stats.get(u)
+            names.append(self.drives[u].display_name if u in self.drives else other.label if other else u)
+        joined = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+        day = time.strftime("%-d %b", time.localtime(st.scanned_at))
+        return f"the duplicate scan of {joined} on {day}"
+
+
+def _covered(relpath: str, roots: list[str]) -> bool:
+    return any(r in (".", "") or relpath == r or relpath.startswith(r.rstrip("/") + "/") for r in roots)
 
 
 __all__ = ["CATEGORIES", "Folder", "SpaceFile", "SpaceResult", "look_space", "disk_size", "MIN_LISTED",
