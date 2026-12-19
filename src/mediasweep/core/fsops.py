@@ -43,7 +43,7 @@ def read_only_hint(fstype: str) -> str:
     """Why a folder is read-only and what to do, for people."""
     if "ntfs" in (fstype or "").lower():
         return ("Windows marks folders it has customised (their own icon, or a Pictures or Music view) as read-only. "
-                "Windows ignores that, but Linux won't move files out of them. To allow it, clear the flag: "
+                "Windows ignores that, but Linux won't move or remove anything in them. To allow it, clear the flag: "
                 "chmod u+w on the folder in a terminal, or attrib -r on it in Windows.")
     return "To allow it, make the folder writable (chmod u+w on it in a terminal), or leave these files where they are."
 

@@ -164,3 +164,15 @@ def test_phone_rows_refused(w, tmp_path, monkeypatch):
     rep = ex.apply_plan(p, w.h, trasher=w.t)
     assert folder.is_dir() and (tmp_path / "phone" / "Old").is_dir()
     assert [why for _, why in rep.failed] == [ex.PHONE_REFUSED, ex.PHONE_REFUSED]
+
+
+def test_leftover_that_grew_is_left_alone(w):
+    write(w.root / "Mac" / "._photo.jpg", b"x" * 100)
+    (w.root / "Mac" / "sub").mkdir()
+    p = w.plan()
+    assert p.moves[0].info["leftovers"] == [str(w.root / "Mac" / "._photo.jpg")]
+    write(w.root / "Mac" / "._photo.jpg", b"x" * 10_000)         # now someone's real file, not a Mac leftover
+    rep = ex.apply_plan(p, w.h, trasher=w.t)
+    assert rep.failed == [(str(w.root / "Mac"), ex.LEFTOVER_CHANGED)]
+    assert (w.root / "Mac" / "._photo.jpg").stat().st_size == 10_000 and (w.root / "Mac" / "sub").is_dir()
+    assert not rep.trashed and w.h.ops(rep.batch_id) == []

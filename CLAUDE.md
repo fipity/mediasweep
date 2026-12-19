@@ -437,4 +437,6 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
   removes them through the executor (leftovers to the Trash, rmdir ops), all undoable. Phones (also gvfs folders
   added by hand) are refused in find, validate and the executor; a row whose path now resolves elsewhere is skipped.
   359 tests + 6 fs.
+- **Empty folders polish**: Done counts every removed folder (as History does), the review explains read-only folders
+  (NTFS hint), a leftover that grew since the preview leaves its row alone. 362 tests + 6 fs.
 - **0.7.0 released**: Empty folders.

@@ -11,6 +11,7 @@ import os
 from PySide6.QtCore import QThreadPool, Signal
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QMessageBox, QVBoxLayout, QWidget
 
+from ..core import fsops
 from ..core.config import Config
 from ..core.plan import Plan
 from ..core.scanner import ScanControl
@@ -109,8 +110,16 @@ class EmptyFoldersView(QWidget):
             return
         drives = {m.src_drive.uuid for m in plan.moves}
         self.preview.set_plan(plan)
-        self.status.setText(f"{plural(len(plan.moves), 'empty folder')} on {plural(len(drives), 'drive')}. "
-                            "Untick any you want to keep." + (f" {unplugged}" if unplugged else ""))
+        text = (f"{plural(len(plan.moves), 'empty folder')} on {plural(len(drives), 'drive')}. "
+                "Untick any you want to keep.")
+        locked = [m for m in plan.moves if fsops.READ_ONLY_FOLDER in m.problems]
+        if locked:
+            ntfs = next((m.src_drive.fstype for m in locked if "ntfs" in m.src_drive.fstype.lower()), "")
+            text += (f" {plural(len(locked), 'folder')} {'is' if len(locked) == 1 else 'are'} in a read-only folder "
+                     f"and will be left alone. {fsops.read_only_hint(ntfs or locked[0].src_drive.fstype)}")
+        if unplugged:
+            text += f" {unplugged}"
+        self.status.setText(text)
         self.stage.emit("review")
 
     def _stopped(self, token: int) -> None:
@@ -151,7 +160,7 @@ class EmptyFoldersView(QWidget):
 
     def _applied(self, report) -> None:
         self.control = None
-        msg = f"Removed {plural(report.done, 'folder')}"
+        msg = f"Removed {plural(len(report.removed_dirs), 'folder')}"    # every folder, as History counts them
         if report.trashed:
             msg += f" ({plural(len(report.trashed), 'leftover file')} to the Trash)"
         if report.cancelled:

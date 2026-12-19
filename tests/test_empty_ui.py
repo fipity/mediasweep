@@ -123,3 +123,35 @@ def test_unplugged_drive_is_said(win, qtbot, monkeypatch):
         win.empty.find([str(win.root)])
         qtbot.waitUntil(lambda: bool(said), timeout=10000)
     assert said == ["Data was unplugged while looking, so nothing was found on it. Plug it in and look again."]
+
+
+def test_done_counts_every_folder(win, qtbot, monkeypatch):
+    (win.root / "A" / "x" / "y").mkdir(parents=True)
+    for p in (win.root / "A", win.root / "A" / "x", win.root / "A" / "x" / "y"):
+        os.utime(p, (OLD, OLD))
+    view, wiz = win.empty, win.empty_wizard
+    view.find([str(win.root)])
+    qtbot.waitUntil(lambda: wiz.step == REVIEW, timeout=10000)
+    assert view.preview.model.rowCount() == 1
+    with monkeypatch.context() as m:
+        m.setattr(empty_view.QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
+        view.apply(view.preview.model.plan)
+        qtbot.waitUntil(lambda: wiz.step == DONE, timeout=10000)
+    assert view.last_message.startswith("Removed 3 folders.")    # as History counts them, not 1 row
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can write into read-only folders")
+def test_read_only_folder_explained_in_review(win, qtbot, tmp_path, monkeypatch):
+    ntfs = make_drive(tmp_path / "win", "NTFS-1", label="Windows disk", fstype="ntfs3")
+    (tmp_path / "win" / "Pictures" / "Old").mkdir(parents=True)
+    os.chmod(tmp_path / "win" / "Pictures", 0o555)
+    try:
+        row = emptydirs.EmptyDir(str(tmp_path / "win" / "Pictures" / "Old"), ntfs, [], [], 0)
+        with monkeypatch.context() as m:
+            m.setattr(emptydirs, "find_empty_dirs", lambda *a, **k: emptydirs.EmptyResult(dirs=[row]))
+            win.empty.find([str(tmp_path / "win")])
+            qtbot.waitUntil(lambda: win.empty_wizard.step == REVIEW, timeout=10000)
+        text = win.empty.status.text()
+        assert "1 folder is in a read-only folder" in text and "Windows marks folders it has customised" in text
+    finally:
+        os.chmod(tmp_path / "win" / "Pictures", 0o755)

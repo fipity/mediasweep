@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 
 from . import applog
 from .drives import Drive
+from .emptydirs import is_leftover
 from .fsnames import family, name_key
 from .fsops import copy_verified, fsync_dir, hash_file, rename_noreplace
 from .phones import is_phone
@@ -158,6 +159,7 @@ def _trash(m: FileMove, history: History, batch: int, seq: int, trasher: Trasher
 
 ADDED_SINCE_PREVIEW = "Something was added since the preview"
 CHANGED_SINCE_PREVIEW = "The folder was moved or replaced since the preview"
+LEFTOVER_CHANGED = "A leftover file grew since the preview, so it may be someone's real file now"
 
 
 def _remove_folder(m: FileMove, history: History, batch: int, next_seq, trasher: Trasher,
@@ -192,6 +194,9 @@ def _remove_folder(m: FileMove, history: History, batch: int, next_seq, trasher:
             if e.is_dir(follow_symlinks=False) and k in want_dirs.get(d, ()):
                 continue
             if e.is_file(follow_symlinks=False) and k in want_files.get(d, ()):
+                if not is_leftover(e.name, e.stat(follow_symlinks=False).st_size):
+                    report.failed.append((m.src, LEFTOVER_CHANGED))
+                    return
                 leftovers.append(e.path)
                 continue
             report.failed.append((m.src, ADDED_SINCE_PREVIEW))

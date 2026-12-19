@@ -287,8 +287,9 @@ them. One row per empty folder, even when it holds more empty folders inside.
   code projects, folders you excluded and mediasweep's own folders.
 - **Start unticked**: folders changed in the last week (unless mediasweep
   emptied them) and Windows folders with their own icon.
-- If anything appears in a folder between the preview and *Remove*, that
-  folder is left alone. Undo (History) brings the folders and leftovers back;
+- If anything appears in a folder between the preview and *Remove* (or a
+  small leftover file grows into a real one), that folder is left alone.
+  Folders inside a read-only folder are left alone too, with the reason. Undo (History) brings the folders and leftovers back;
   the folders get today's date and the usual permissions.
 - It's the last step of *Tidy this drive*, since the other tools leave folders
   empty.
