@@ -1,22 +1,28 @@
 ## What's new in @VERSION@
 
-A new page: **Empty folders**. Years of copying, sorting and deleting leave drives full of folders with
-nothing in them; this finds them and, once you've looked at the list, removes them.
+A new page: **Space**. See what takes the room on a drive, biggest first, and move whole folders or single
+files to the Trash.
 
-- One row per empty folder, even when it holds more empty folders inside. Folders with only Windows or Mac
-  leftovers (`desktop.ini`, `Thumbs.db`, `.DS_Store`, small `._` files) count as empty too, unless you turn
-  that off. The leftovers go to the Trash.
-- **Never offered**, even when empty: the top of a drive, the folders you chose, your home folder and its
-  Desktop, Downloads, Pictures and the like (in your language too), your movie, TV and photo libraries,
-  hidden folders, code projects, excluded folders, and phones.
-- Folders changed in the last week, and Windows folders with their own icon, start unticked.
-- If anything appears in a folder between the preview and *Remove*, it's left alone. Everything can be put
-  back from History.
-- **Tidy this drive** now ends with Empty folders. The page is Ctrl+6; History and Settings move to Ctrl+7
-  and Ctrl+8.
+- A **block map** of the open folder: each block is sized by the space it uses and coloured by what it mostly
+  holds (videos, photos, music, …). Under it, **Biggest folders** and **Biggest files** lists. Double-click a
+  block or a row to go into it.
+- **Tick folders or files** in the map or either list. The footer says how much they use and how much free
+  space the drive would have once the Trash is emptied. A folder goes to the Trash in one piece; if anything
+  in it changed since the look, it's left alone. Everything can be put back from History.
+- **Can't be ticked as a whole**: the top of a drive, the folders you chose, your home folder and its
+  Desktop, Downloads and the like, your libraries, folders with another drive mounted inside, and the
+  insides of code projects. Open them to pick what's inside. Hidden files and folders are counted but not
+  offered, except whole `node_modules`, `.venv` and `.cache` folders (not the `~/.cache` that holds
+  mediasweep's own cache).
+- **Copies**: after a duplicate scan, files show *Also on Backup* or *Only copy*, and the confirmation says in
+  bold how much of what you ticked has no copy found. Unlike the Duplicates page, Space lets you trash a last
+  copy, so read that line.
+- On a Home drive card, the drive button opens it for that drive. The page is Ctrl+7; History and Settings
+  move to Ctrl+8 and Ctrl+9.
 
-Coming from 0.6.3 or earlier: 0.6.4 leaves files in read-only folders (on NTFS usually folders Windows
-customised) where they are instead of failing part-way through moving them to the Trash.
+Also: *Empty folders* now counts every folder it removed (as History does), explains folders left alone
+because they sit in a read-only folder, and leaves a folder alone if a small leftover file grew since the
+preview.
 
 ## Install (Ubuntu 26.04, 64-bit PC)
 

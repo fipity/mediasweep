@@ -461,3 +461,4 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - **Space**: its own page (Ctrl+7; History Ctrl+8, Settings Ctrl+9) and a Home drive-card button. A block map and the
   biggest folders / files of a drive; tick whole folders or single files for the Trash (one rename per folder,
   re-checked just before), marks files the last duplicate scan found a copy of. 416 tests + 6 fs.
+- **0.8.0 released**: Space (and the Empty folders polish).

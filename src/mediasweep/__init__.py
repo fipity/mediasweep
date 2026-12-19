@@ -1,3 +1,3 @@
 """mediasweep: duplicates, movie/TV renaming and photo sorting with preview and undo."""
 
-__version__ = "0.7.0"
+__version__ = "0.8.0"
