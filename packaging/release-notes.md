@@ -1,18 +1,22 @@
 ## What's new in @VERSION@
 
-A fix release: files in **read-only folders** no longer make moving to the Trash fail part-way.
+A new page: **Empty folders**. Years of copying, sorting and deleting leave drives full of folders with
+nothing in them; this finds them and, once you've looked at the list, removes them.
 
-- On drives formatted for Windows (NTFS), Windows marks folders it has customised (their own icon, or a
-  Pictures or Music view) as read-only. Windows ignores that, but Linux won't move anything out of them.
-  mediasweep now checks first: those files stay where they are, and the confirmation names the folders and
-  says how to clear the flag (`chmod u+w` on the folder, or `attrib -r` on it in Windows).
-- Fixed: one file in such a folder could make mediasweep refuse a whole drive's trashing.
-- Renaming, sorting and moving flag files in (or going into) a read-only folder in the preview.
+- One row per empty folder, even when it holds more empty folders inside. Folders with only Windows or Mac
+  leftovers (`desktop.ini`, `Thumbs.db`, `.DS_Store`, small `._` files) count as empty too, unless you turn
+  that off. The leftovers go to the Trash.
+- **Never offered**, even when empty: the top of a drive, the folders you chose, your home folder and its
+  Desktop, Downloads, Pictures and the like (in your language too), your movie, TV and photo libraries,
+  hidden folders, code projects, excluded folders, and phones.
+- Folders changed in the last week, and Windows folders with their own icon, start unticked.
+- If anything appears in a folder between the preview and *Remove*, it's left alone. Everything can be put
+  back from History.
+- **Tidy this drive** now ends with Empty folders. The page is Ctrl+6; History and Settings move to Ctrl+7
+  and Ctrl+8.
 
-Coming from 0.6.1: 0.6.2 and 0.6.3 made the similar-videos scan several times faster.
-
-New in 0.6.0, if you're coming from 0.3.7: the new look, **similar videos**, **import from phone** and the
-error dialog. See the 0.6.0 release for details.
+Coming from 0.6.3 or earlier: 0.6.4 leaves files in read-only folders (on NTFS usually folders Windows
+customised) where they are instead of failing part-way through moving them to the Trash.
 
 ## Install (Ubuntu 26.04, 64-bit PC)
 
