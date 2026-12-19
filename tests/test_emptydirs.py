@@ -113,6 +113,7 @@ def test_never_offered(tmp_path, monkeypatch):
     for n in ("Descargas", "Downloads", "Imágenes", "Desktop", "snap"):
         (home / n).mkdir()
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))   # CI runners set their own
     lib = make_drive(tmp_path / "media", "MEDIA-1", label="Media")
     (tmp_path / "media" / "Library" / "Movies").mkdir(parents=True)
     (tmp_path / "media" / "Photos").mkdir()
