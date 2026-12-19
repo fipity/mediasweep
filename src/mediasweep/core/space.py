@@ -23,6 +23,7 @@ from .config import Config
 from .drives import Drive, drive_for_path
 from .emptydirs import never_offered
 from .phones import PHONE_FSTYPES, gvfs_dir
+from .plan import Plan, make_move
 from .photos.sorter import ProjectCheck
 from .scanner import (ALWAYS_SKIP_DIRS, Progress, ScanControl, default_drive_present, excludes_for_root,
                       is_excluded, normalise_roots)
@@ -592,6 +593,75 @@ class CopyIndex:
 
 def _covered(relpath: str, roots: list[str]) -> bool:
     return any(r in (".", "") or relpath == r or relpath.startswith(r.rstrip("/") + "/") for r in roots)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+
+def folder_summary(path: str) -> tuple[int, int, int, bool]:
+    """(files, bytes on disk, newest file change, another filesystem mounted inside) counted the way the look
+    counts a folder: every regular file, each hard-linked inode once, symlinks not followed, unreadable parts
+    skipped. The executor compares it with the look just before a folder goes to the Trash."""
+    files = size = newest = 0
+    mounted = False
+    seen: set[tuple[int, int]] = set()
+    try:
+        dev = _lstat(path).st_dev
+    except OSError:
+        return 0, 0, 0, False
+    stack = [path]
+    while stack:
+        d = stack.pop()
+        try:
+            with _scandir(d) as it:
+                entries = list(it)
+        except OSError:
+            continue        # unreadable: the look skipped it too
+        for e in entries:
+            try:
+                st = e.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            if stat.S_ISDIR(st.st_mode):
+                if st.st_dev != dev:
+                    mounted = True
+                else:
+                    stack.append(e.path)
+            elif stat.S_ISREG(st.st_mode):
+                files += 1
+                newest = max(newest, st.st_mtime_ns)
+                if st.st_nlink > 1:
+                    if (st.st_dev, st.st_ino) in seen:
+                        continue
+                    seen.add((st.st_dev, st.st_ino))
+                size += disk_size(st)
+    return files, size, newest, mounted
+
+
+def build_plan(result: SpaceResult, ticked: list[str]) -> Plan:
+    """Trash rows for the ticked folders and files. A file or folder inside a ticked folder goes with it, so it
+    gets no row of its own. Anything that may not be ticked raises ValueError: the page never offers it."""
+    for p in ticked:
+        hit = result.find(p)
+        if hit is None:
+            raise ValueError(f"Not part of the look: {p}")
+        if isinstance(hit, Folder) and hit.why_not:
+            raise ValueError(f"{hit.why_not}: {p}")
+        if isinstance(hit, SpaceFile) and not result.folders[hit.folder].files_tickable:
+            raise ValueError(f"Can't be picked on its own: {p}")
+    ranges, files = result._ranges(ticked)
+    moves = []
+    for lo, _hi in ranges:
+        f = result.folders[lo]
+        m = make_move(f.path, f.path, [f.drive], action="trash",
+                      info={"folder": (f.files, f.bytes, f.newest_ns), "real": os.path.realpath(f.path),
+                            "details": f"Folder · {f.files} files"})
+        m.size = f.bytes
+        moves.append(m)
+    for p in files:
+        hit = result.find(p)
+        moves.append(make_move(hit.path, hit.path, [result.folders[hit.folder].drive], action="trash"))
+    n = len(moves)
+    return Plan(kind="space", title=f"Move {n} item{'' if n == 1 else 's'} to the Trash", moves=moves)
 
 
 __all__ = ["CATEGORIES", "Folder", "SpaceFile", "SpaceResult", "look_space", "disk_size", "MIN_LISTED",

@@ -153,6 +153,23 @@ def _rmdir_problems(m: FileMove) -> list[str]:
     return []
 
 
+def _folder_trash_problems(m: FileMove) -> list[str]:
+    """A whole folder going to the Trash (Space page). What's inside is checked again just before the move."""
+    if on_phone(m):
+        return [PHONE_REFUSED]
+    try:
+        st = os.lstat(m.src)
+    except OSError:
+        return ["The folder is missing"]
+    if stat.S_ISLNK(st.st_mode):
+        return ["Is a symlink (left alone)"]
+    if not stat.S_ISDIR(st.st_mode):
+        return ["Not a folder"]
+    if fsops.locked_folder(m.src):
+        return [fsops.READ_ONLY_FOLDER]
+    return []
+
+
 def validate(plan: Plan, free_space: Callable[[Drive], int | None] = lambda d: d.free_bytes()) -> Plan:
     listing = _Listing()
     for m in plan.moves:
@@ -161,6 +178,9 @@ def validate(plan: Plan, free_space: Callable[[Drive], int | None] = lambda d: d
             continue
         if m.action == "rmdir":
             m.problems += _rmdir_problems(m)
+            continue
+        if m.action == "trash" and "folder" in m.info:
+            m.problems += _folder_trash_problems(m)
             continue
         fam = family(m.dst_drive.fstype)
         try:

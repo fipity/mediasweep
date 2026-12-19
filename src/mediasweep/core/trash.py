@@ -174,11 +174,15 @@ class Trasher:
             value = os.path.relpath(path, loc.topdir)
         return quote(os.fsencode(value), safe="/")
 
-    def trash(self, path: str) -> TrashedItem:
+    def trash(self, path: str, folder: bool = False) -> TrashedItem:
+        """Move one file (or, with folder=True, one whole folder in a single rename) to its drive's Trash.
+        Each caller says which it means, so a file swapped for a folder (or back) is refused."""
         path = os.path.abspath(path)
         st = os.lstat(path)  # raises FileNotFoundError if gone
-        if stat.S_ISDIR(st.st_mode):
+        if stat.S_ISDIR(st.st_mode) and not folder:
             raise TrashError(errno.EISDIR, f"Refusing to trash a folder here: {path}")
+        if folder and not stat.S_ISDIR(st.st_mode):
+            raise TrashError(errno.ENOTDIR, f"Not a folder: {path}")
         loc = self.location_for(path)
         self._prepare(loc)
         if os.stat(loc.files_dir).st_dev != st.st_dev:

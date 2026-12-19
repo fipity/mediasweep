@@ -28,7 +28,7 @@ import stat
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from . import applog
+from . import applog, space
 from .drives import Drive
 from .emptydirs import is_leftover
 from .fsnames import family, name_key
@@ -99,7 +99,10 @@ def apply_plan(plan: Plan, history: History, trasher: Trasher | None = None,
             if m.action == "rmdir":
                 _remove_folder(m, history, batch, next_seq, trasher, report)
                 continue
-            reason = _precheck(m)
+            if m.action == "trash" and "folder" in m.info:
+                reason = _folder_precheck(m)
+            else:
+                reason = _precheck(m)
             if reason:
                 kind = {"trash": "trash", "copy": "copy"}.get(m.action, "move")
                 op = history.add_op(batch, next_seq(), kind,
@@ -111,7 +114,7 @@ def apply_plan(plan: Plan, history: History, trasher: Trasher | None = None,
                 continue
             try:
                 if m.action == "trash":
-                    _trash(m, history, batch, next_seq(), trasher)
+                    _trash(m, history, batch, next_seq(), trasher, folder="folder" in m.info)
                     report.done += 1
                     report.trashed.append(m.src)
                     continue
@@ -147,14 +150,34 @@ def apply_plan(plan: Plan, history: History, trasher: Trasher | None = None,
     return report
 
 
-def _trash(m: FileMove, history: History, batch: int, seq: int, trasher: Trasher) -> None:
+def _trash(m: FileMove, history: History, batch: int, seq: int, trasher: Trasher, folder: bool = False) -> None:
     op = history.add_op(batch, seq, "trash", m.src_drive.uuid, m.src_drive.display_name, m.src_rel, m.size)
     try:
-        t = trasher.trash(m.src)
+        t = trasher.trash(m.src, folder=folder)
     except OSError as exc:
         history.finish_op(op, FAILED, error=exc.strerror or str(exc))
         raise
     history.finish_op(op, DONE, dst_rel=_rel(t.trashed_path, m.src_drive), info_rel=_rel(t.info_path, m.src_drive))
+
+
+FOLDER_CHANGED = "Something changed in the folder since the look"
+
+
+def _folder_precheck(m: FileMove) -> str | None:
+    """A whole folder from the Space page: it must be the very folder that was looked at (not a link or a
+    replacement), hold the same files, bytes and newest change, and have no other drive mounted inside."""
+    if on_phone(m):
+        return PHONE_REFUSED
+    try:
+        st = os.lstat(m.src)
+    except OSError:
+        return "The folder is missing"
+    if not stat.S_ISDIR(st.st_mode) or os.path.realpath(m.src) != m.info.get("real", m.src):
+        return CHANGED_SINCE_PREVIEW
+    summary = space.folder_summary(m.src)
+    if summary[3] or tuple(summary[:3]) != tuple(m.info["folder"]):
+        return FOLDER_CHANGED
+    return None
 
 
 ADDED_SINCE_PREVIEW = "Something was added since the preview"
