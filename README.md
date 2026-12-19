@@ -47,8 +47,8 @@ All screenshots use the made-up demo folder (see *Try it with demo files*).
 
 ## Using it
 
-- A **sidebar** with Home, Duplicates, Movies & TV, Photos & Videos, Files, Empty folders, History and
-  Settings (Ctrl+1 … Ctrl+8). It shrinks to icons on small screens (Ctrl+B).
+- A **sidebar** with Home, Duplicates, Movies & TV, Photos & Videos, Files, Empty folders, Space, History
+  and Settings (Ctrl+1 … Ctrl+9). It shrinks to icons on small screens (Ctrl+B).
 - **Home** shows each drive: used space, duplicates and free space, what you could free, and the last
   change with an Undo button. **Tidy this drive** walks through Duplicates, Movies & TV, Photos and
   Empty folders for that drive, one preview at a time.
@@ -293,6 +293,29 @@ them. One row per empty folder, even when it holds more empty folders inside.
   the folders get today's date and the usual permissions.
 - It's the last step of *Tidy this drive*, since the other tools leave folders
   empty.
+
+### Space
+
+The *Space* page (or the drive icon on a Home drive card) shows what takes the
+space on a drive: a block map of the open folder, each block sized by the space
+it uses and coloured by what it mostly holds, with **Biggest folders** and
+**Biggest files** lists under it. Double-click a block or a row to go into it.
+
+- **Tick whole folders or single files** in the map or either list; the footer
+  says how much the ticked things use and how much free space the drive would
+  have once the Trash is emptied. A folder goes to the Trash in one piece.
+- **Can't be ticked as a whole**: the top of a drive, the folders you chose,
+  your home folder and its Desktop, Downloads and the like, your libraries,
+  folders with another drive mounted inside, and the insides of code projects
+  (the project folder itself can go). Open them to pick what's inside. Hidden
+  and excluded folders are counted but not offered, except whole `.cache`,
+  `node_modules` and `.venv` folders, which programs build again.
+- **Copies**: if you've run a duplicate scan, files show *Also on Backup* or
+  *Only copy*, and the confirmation says in bold how much of what you ticked has
+  no copy found (and in which scan). Unlike the Duplicates page, Space lets you
+  trash a last copy, so read that line.
+- Just before moving, each folder is checked again; if anything in it changed
+  since the look, it's left alone. Undo (History) puts everything back.
 
 ### After moving files to the Trash
 

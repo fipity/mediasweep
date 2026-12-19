@@ -97,12 +97,14 @@ class SpaceResult:
         self.errors: list[tuple[str, str]] = []
         self.looked = 0
         self.by_path: dict[str, int] = {}
+        self.copies: CopyIndex | None = None     # what the duplicate scan knows (set by whoever looked)
         # files >= MIN_LISTED
         self.f_size = np.zeros(0, np.int64)
         self.f_mtime = np.zeros(0, np.int64)
         self.f_folder = np.zeros(0, np.int32)
         self.f_name: list[str] = []
         self.f_mark = np.zeros(0, np.int8)
+        self.f_gone = np.zeros(0, bool)          # trashed since the look (forget)
         # files with a copy elsewhere (any size): folder, size, name, the copies' paths
         self.c_folder = np.zeros(0, np.int32)
         self.c_size = np.zeros(0, np.int64)
@@ -122,6 +124,8 @@ class SpaceResult:
         return sorted((self.folders[c] for c in self.folders[fid].children), key=lambda f: (-f.bytes, f.path))
 
     def _files(self, mask: np.ndarray, n: int | None = None) -> list[SpaceFile]:
+        if len(self.f_gone) == len(mask):
+            mask = mask & ~self.f_gone
         idx = np.nonzero(mask)[0]
         order = idx[np.lexsort((idx, -self.f_size[idx]))]
         if n is not None:
@@ -149,7 +153,7 @@ class SpaceResult:
             return None
         name = os.path.basename(path)
         for i in np.nonzero(self.f_folder == parent)[0]:
-            if self.f_name[i] == name:
+            if self.f_name[i] == name and not (len(self.f_gone) and self.f_gone[i]):
                 return SpaceFile(path, int(self.f_size[i]), int(self.f_mtime[i]), parent, int(self.f_mark[i]))
         return None
 
@@ -206,6 +210,44 @@ class SpaceResult:
                 size[key] = (int(self.l_size[i]), int(self.l_nlink[i]))
             total += sum(s for key, (s, nlink) in size.items() if gone[key] >= nlink)
         return total
+
+    def forget(self, paths: list[str]) -> None:
+        """Take trashed folders and files out of the totals, so the review can go on without looking again.
+        Hard-linked files are taken off as counted in each folder, which can leave a little behind."""
+        if len(self.f_gone) != len(self.f_size):
+            self.f_gone = np.zeros(len(self.f_size), bool)
+        for p in paths:
+            hit = self.find(p)
+            if isinstance(hit, Folder):
+                gone = (hit.bytes, hit.files, dict(hit.cats), hit.copy_bytes, hit.no_copy_bytes, hit.unreadable)
+                self.f_gone |= (self.f_folder >= hit.id) & (self.f_folder <= hit.end)
+                for f in self.folders[hit.id:hit.end + 1]:
+                    self.by_path.pop(f.path, None)
+                if hit.parent >= 0:
+                    self.folders[hit.parent].children.remove(hit.id)
+                else:
+                    self.roots.remove(hit.id)
+                fid = hit.parent
+            elif isinstance(hit, SpaceFile):
+                for i in np.nonzero(self.f_folder == hit.folder)[0]:
+                    if self.f_name[i] == os.path.basename(hit.path):
+                        self.f_gone[i] = True
+                gone = (hit.size, 1, {category(hit.path): hit.size}, hit.size if hit.mark == COPY else 0,
+                        hit.size if hit.mark == NO_COPY else 0, 0)
+                fid = hit.folder
+            else:
+                continue
+            size, files, cats, copy, no_copy, unreadable = gone
+            while fid >= 0:
+                f = self.folders[fid]
+                f.bytes -= size
+                f.files -= files
+                f.copy_bytes -= copy
+                f.no_copy_bytes -= no_copy
+                f.unreadable -= unreadable
+                for k, v in cats.items():
+                    f.cats[k] = f.cats.get(k, 0) - v
+                fid = f.parent
 
     def only_copy_bytes(self, paths: list[str]) -> int:
         """Bytes among these with no copy found: the scan's no-copy files, plus files whose every copy is also

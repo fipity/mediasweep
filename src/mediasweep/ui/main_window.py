@@ -150,6 +150,13 @@ class MainWindow(DuplicatesMixin, TidyMixin, MenuMixin, QMainWindow):
         self.empty_wizard = ToolWizard(["Choose", "Look", "Review", "Remove", "Done"], self.empty.options,
                                        [self.empty.find_btn], self.empty, EMPTY_HINT)
         self._wire(self.empty, self.empty_wizard)
+        from .space_view import HINT as SPACE_HINT, SpaceView
+
+        self.space = SpaceView(self.drives_panel, self.config)
+        self.space.applied.connect(self._batch_applied)
+        self.space_wizard = ToolWizard(["Choose", "Look", "Review", "Trash", "Done"], self.space.options,
+                                       [self.space.find_btn], self.space, SPACE_HINT)
+        self._wire(self.space, self.space_wizard)
 
         # Pages
         self.sidebar = Sidebar()
@@ -184,6 +191,9 @@ class MainWindow(DuplicatesMixin, TidyMixin, MenuMixin, QMainWindow):
         self._add_page("empty", self._tool_page(widgets.PageHeader(
             "Empty folders", "Find folders with nothing in them and remove them. Your own special folders, "
             "libraries, hidden folders and code projects are never touched."), self.empty_wizard))
+        self._add_page("space", self._tool_page(widgets.PageHeader(
+            "Space", "See what takes the space on a drive, biggest first, and move whole folders or single files to "
+            "the Trash."), self.space_wizard))
         self._add_page("history", self._plain_page(widgets.PageHeader(
             "History", "Every change mediasweep made. Undo a whole batch or single files; nothing is overwritten."),
             self.history_view))
@@ -201,6 +211,8 @@ class MainWindow(DuplicatesMixin, TidyMixin, MenuMixin, QMainWindow):
             "files": DropZone(self.pages["files"], "Drop a folder to move the files in it", self._drop_on_files),
             "empty": DropZone(self.pages["empty"], "Drop to look for empty folders in these folders",
                               lambda f: self._drop_on("empty", self.empty.find, f)),
+            "space": DropZone(self.pages["space"], "Drop to see what takes space in these folders",
+                              lambda f: self._drop_on("space", self.space.find, f)),
         }
 
         central = QWidget()
@@ -347,8 +359,10 @@ class MainWindow(DuplicatesMixin, TidyMixin, MenuMixin, QMainWindow):
             title = (f"Reading {phone.name}" if phone else "Looking for photos & videos") \
                 if view is self.photos else ("Looking at the files" if view is self.files else
                                              "Looking for empty folders" if view is self.empty else
+                                             "Looking at what takes space" if view is self.space else
                                              "Looking for movies & TV")
-            wiz.progress.start(title, "smartphone" if phone else "folder-x" if view is self.empty else "scan-search",
+            wiz.progress.start(title, "smartphone" if phone else "folder-x" if view is self.empty else
+                               "hard-drive" if view is self.space else "scan-search",
                                safe="Nothing on your drives changes while this runs." if not phone
                                else "Nothing on the phone is changed.")
             wiz.go(SCAN)
@@ -364,6 +378,8 @@ class MainWindow(DuplicatesMixin, TidyMixin, MenuMixin, QMainWindow):
                 title, icon_name = "Moving files", "folder-input"
             elif view is self.empty:
                 title, icon_name = "Removing empty folders", "folder-x"
+            elif view is self.space:
+                title, icon_name = "Moving to the Trash", "hard-drive"
             else:
                 title, icon_name = "Renaming & moving", "clapperboard"
             wiz.progress.start(title, icon_name, safe="Every step is written to History first, so it can be undone.")
@@ -372,7 +388,9 @@ class MainWindow(DuplicatesMixin, TidyMixin, MenuMixin, QMainWindow):
             report, msg = view.last_report, view.last_message
             head, _, rest = msg.partition(". ")
             wiz.has_results = False
-            tidy = self._tidy_action() if wiz is not self.files_wizard else []
+            tidy = self._tidy_action() if wiz not in (self.files_wizard, self.space_wizard) else []
+            if view is self.space and self.space.result is not None and self.space.result.roots:
+                tidy = [("Keep looking", "primary", "hard-drive", self._space_keep_looking)]
             wiz.done.show_result(head.rstrip("."), rest, [
                 ("Undo", "", "undo-2", lambda: self._undo_from(wiz, report.batch_id)),
                 ("See in History", "flat", "history", lambda: self.show_page("history")),
@@ -408,6 +426,10 @@ class MainWindow(DuplicatesMixin, TidyMixin, MenuMixin, QMainWindow):
         self.history_view.reload()
         self.history_view.undo(batch_id)
         self.home.refresh()
+
+    def _space_keep_looking(self) -> None:
+        self.space_wizard.has_results = True
+        self.space.keep_looking()
 
     def _batch_applied(self) -> None:
         self.history_view.reload()

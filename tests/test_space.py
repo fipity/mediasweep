@@ -197,3 +197,21 @@ def test_phone_and_gvfs_not_walked(tmp_path, monkeypatch):
     res = space.look_space([str(phone_root), str(gvfs / "mtp:host=P")], [phone, sys_disk], Config(),
                            drive_present=present)
     assert res.folders == []
+
+
+def test_forget_after_trashing(disk):
+    root, d = disk
+    blob(root / "A" / "x", 2 * MiB)
+    blob(root / "A" / "sub" / "y", 3 * MiB)
+    blob(root / "B" / "z.mov", 4 * MiB)
+    res = look(root, d)
+    top = res.folders[res.roots[0]]
+    before = top.bytes
+    a, sub = by_name(res, root, "A"), by_name(res, root, "A/sub")
+    res.forget([sub.path, str(root / "B" / "z.mov")])
+    assert res.find(sub.path) is None and res.find(str(root / "B" / "z.mov")) is None
+    assert [f.name for f in res.children(a.id)] == []
+    assert near(a.bytes, 2 * MiB) and a.files == 1
+    assert near(top.bytes, before - 7 * MiB) and top.files == 1
+    assert top.cats.get("Videos", 0) == 0
+    assert [os.path.basename(f.path) for f in res.biggest_files(top.id)] == ["x"]

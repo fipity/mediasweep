@@ -14,8 +14,9 @@ source of truth; this file summarises them.
 - **Deletion only goes to the Trash**, using the drive's own `.Trash-<uid>` on
   removable drives. Never `os.remove`/`unlink` a user file. Never copy a USB
   file to the home Trash.
-- **Never trash the last copy.** Enforced in core (`core/dupes/rules.py:
-  validate_selection`), not just the UI. A kept copy must be on a connected drive.
+- **Never trash the last copy in the duplicate tools.** Enforced in core (`core/dupes/rules.py:
+  validate_selection`), not just the UI. A kept copy must be on a connected drive. Space may trash only copies
+  (owner, 2026-12-19): it marks them and the confirmation says, in bold, how much has no copy found.
 - Symlinks are never followed; hard links are never duplicates.
 - **Phones are copy-only.** Nothing on a phone is moved, renamed, trashed or written (MTP has no Trash).
 - GPS coordinates never leave the machine. Map tiles are opt-in and off by default.
@@ -86,6 +87,14 @@ src/mediasweep/
                          unless emptied_recently(history), desktop.ini with IconResource/IconFile), build_plan ->
                          action "rmdir" rows (info dirs deepest-first incl. itself, leftovers). executor
                          _remove_folder re-lists first (name_key), leftovers -> trash ops, then rmdir ops
+    space.py             look_space (one read-only pre-order walk per root: Folder ids id..end = subtree; per-folder
+                         bytes (st_blocks) / files / cats / newest; files >= 1 MiB and hard-linked files in numpy
+                         columns; why_not: PROTECTED/HIDDEN/EXCLUDED/MOUNTED/UNREADABLE/WHOLE_ONLY, .cache/node_modules/
+                         .venv tickable whole; phones and gvfs never walked; unplugged -> stale, its rows dropped).
+                         freed_bytes (hard link only when every link goes), only_copy_bytes, forget (after trashing).
+                         CopyIndex (HashCache.twins + drive-stats scanned_with: COPY / NO_COPY / UNKNOWN, scan_words).
+                         folder_summary + build_plan -> trash rows; folder rows info["folder"] (files, bytes, newest)
+                         + info["real"]: executor _folder_precheck re-walks (FOLDER_CHANGED), Trasher.trash(folder=True)
     phones.py            Android/MTP (and PTP camera) phones via gvfs folders (/run/user/<uid>/gvfs/mtp:host=...,
                          MEDIASWEEP_GVFS_DIR for tests): list_phones -> Phone(drive fstype "mtp"/"ptp", uuid
                          "phone:<host>", storages, media_roots DCIM/Pictures/Movies). Copy-only source: plan.validate
@@ -199,6 +208,14 @@ src/mediasweep/
     empty_view.py        Empty folders page (Choose → Look → Review → Remove → Done): EmptyFoldersView(drives_panel,
                          config) .options (leftovers) / .find_btn; EmptyScanJob (finds + validates in its thread);
                          ApplyJob; History shows "N folders" (Batch.folders). Last step of Tidy
+    space_view.py        Space page (Choose → Look → Review → Trash → Done): SpaceView .options/.find_btn, TreeMap of the
+                         open folder + path bar (Backspace = up) + Segmented Biggest folders | Biggest files (models over
+                         SpaceResult, no copies of the tree); set_ticked is the one place ticks change; footer = freed
+                         + free once emptied; SpaceJob; Done has "Keep looking" (forget, no re-walk). Not in Tidy
+    space_dialog.py      ConfirmSpaceDialog (per drive: biggest five inside, free now -> once emptied; no-copy total
+                         in bold with scan words; unreadable warning; Cancel is default)
+    treemap.py           squarify (Bruls et al.), TreeMap (MAX_BLOCKS 24 + "N smaller"; click picks, corner circle /
+                         Space ticks, double-click / Enter opens; accessible description = current block), dominant_kind
     files_view.py        Files page (Choose → Look → Review → Move → Done): FolderPicker (path, drive, free space), MoveView
                          (.where in the wizard's left slot, .options, .find_btn; same stage/progressed/said signals;
                          build_move_plan in a QRunnable; Before & after | All files; one Move button)
@@ -440,3 +457,6 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 - **Empty folders polish**: Done counts every removed folder (as History does), the review explains read-only folders
   (NTFS hint), a leftover that grew since the preview leaves its row alone. 362 tests + 6 fs.
 - **0.7.0 released**: Empty folders.
+- **Space**: its own page (Ctrl+7; History Ctrl+8, Settings Ctrl+9) and a Home drive-card button. A block map and the
+  biggest folders / files of a drive; tick whole folders or single files for the Trash (one rename per folder,
+  re-checked just before), marks files the last duplicate scan found a copy of. 407 tests + 6 fs.

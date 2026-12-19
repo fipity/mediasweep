@@ -219,7 +219,7 @@ class TreeMap(QWidget):
         width = int(r.width() - pad * 2 - (TICK + 4 if self._tick_rect(r) else 0))
         p.setPen(QColor(ink))
         p.setFont(f)
-        p.drawText(QPointF(r.left() + pad, r.top() + pad + fm.ascent()), fm.elidedText(b.label, Qt.ElideMiddle, width))
+        p.drawText(QPointF(r.left() + pad, r.top() + pad + fm.ascent()), fm.elidedText(b.label, Qt.ElideRight, width))
         f2 = QFont(self.font())
         f2.setPixelSize(12)
         p.setFont(f2)

@@ -77,3 +77,6 @@ class TidyMixin:
         elif key == "empty":
             self.show_page("empty")
             self.empty.find([drive.mountpoint])
+        elif key == "space":
+            self.show_page("space")
+            self.space.find([drive.mountpoint])

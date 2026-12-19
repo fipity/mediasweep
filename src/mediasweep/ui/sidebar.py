@@ -22,6 +22,7 @@ PAGES = [  # key, label, icon, one-line description (tooltip)
     ("photos", "Photos & Videos", "images", "Sort into event folders, import from a phone"),
     ("files", "Files", "folder-tree", "Move files to a folder, add subtitles"),
     ("empty", "Empty folders", "folder-x", "Find and remove empty folders"),
+    ("space", "Space", "hard-drive", "What takes the space, and clearing it"),
     ("history", "History", "history", "Everything mediasweep changed, with Undo"),
     ("settings", "Settings", "settings", "Libraries, keys, theme, home area"),
 ]

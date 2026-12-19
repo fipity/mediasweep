@@ -58,7 +58,8 @@ class DriveCard(Card):
         row.addWidget(self.tidy_btn, 1)
         for key, name, tip in (("duplicates", "copy", "Find duplicates on this drive"),
                                ("movies", "clapperboard", "Find movies and TV shows on this drive"),
-                               ("photos", "images", "Find photos and videos on this drive")):
+                               ("photos", "images", "Find photos and videos on this drive"),
+                               ("space", "hard-drive", "What's using space on this drive")):
             b = tool_button(name, tip)
             b.setIconSize(b.iconSize() * 1.2)
             b.clicked.connect(lambda _=False, k=key: self.tool.emit(k, self.drive))

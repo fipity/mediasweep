@@ -345,3 +345,40 @@ class EmptyScanJob(QRunnable):
         finally:
             if history:
                 history.close()
+
+
+class SpaceSignals(QObject):
+    progress = Signal(str, int, int, str)   # phase, done, total (0 = unknown), path
+    finished = Signal(object)               # space.SpaceResult (with .copies)
+    cancelled = Signal()
+    failed = Signal(str)
+
+
+class SpaceJob(QRunnable):
+    """Look at what takes space (read-only), with what the last duplicate scan knows about copies."""
+
+    def __init__(self, roots: list[str], drives, config, control: ScanControl):
+        super().__init__()
+        self.setAutoDelete(True)
+        self.roots, self.drives, self.config, self.control = roots, drives, config, control
+        self.signals = SpaceSignals()
+
+    def run(self) -> None:
+        from ..core import space
+        from ..core.scanstats import StatsStore
+
+        cache = None
+        try:
+            cache = HashCache()
+            copies = space.CopyIndex.build(cache, StatsStore(), self.drives, self.roots)
+            res = space.look_space(self.roots, self.drives, self.config, control=self.control, copies=copies,
+                                   progress=lambda p: self.signals.progress.emit(p.phase, p.done, 0, p.current))
+            res.copies = copies
+            self.signals.finished.emit(res)
+        except Cancelled:
+            self.signals.cancelled.emit()
+        except Exception:
+            self.signals.failed.emit(traceback.format_exc())
+        finally:
+            if cache:
+                cache.close()
